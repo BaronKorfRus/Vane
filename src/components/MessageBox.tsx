@@ -18,7 +18,7 @@ import Rewrite from './MessageActions/Rewrite';
 import MessageSources from './MessageSources';
 import SearchImages from './SearchImages';
 import SearchVideos from './SearchVideos';
-import { useSpeech } from 'react-text-to-speech';
+import { useLocalSpeech } from '@/lib/tts/player';
 import ThinkBox from './ThinkBox';
 import { useChat, Section } from '@/lib/hooks/useChat';
 import Citation from './MessageRenderer/Citation';
@@ -72,7 +72,9 @@ const MessageBox = ({
 
   const hasContent = section.parsedTextBlocks.length > 0;
 
-  const { speechStatus, start, stop } = useSpeech({ text: speechMessage });
+  // Локальная озвучка: один общий плеер, состояние по идентификатору ответа.
+  const speech = useLocalSpeech(section.message.messageId, speechMessage);
+  const speaking = speech.active && speech.phase !== 'idle';
 
   const markdownOverrides: MarkdownToJSX.Options = {
     renderRule(next, node, renderChildren, state) {
@@ -205,15 +207,20 @@ const MessageBox = ({
                       <Copy initialMessage={parsedMessage} section={section} />
                       <button
                         onClick={() => {
-                          if (speechStatus === 'started') {
-                            stop();
+                          if (speaking) {
+                            speech.stop();
                           } else {
-                            start();
+                            speech.start();
                           }
                         }}
-                        className="p-2 text-black/70 dark:text-white/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-black dark:hover:text-white"
+                        disabled={speechMessage.trim().length === 0}
+                        aria-label={
+                          speaking ? 'Остановить озвучку' : 'Озвучить ответ'
+                        }
+                        title={speaking ? 'Остановить озвучку' : 'Озвучить ответ'}
+                        className="p-2 text-black/70 dark:text-white/70 rounded-full hover:bg-light-secondary dark:hover:bg-dark-secondary transition duration-200 hover:text-black dark:hover:text-white disabled:opacity-40 disabled:hover:bg-transparent"
                       >
-                        {speechStatus === 'started' ? (
+                        {speaking ? (
                           <StopCircle size={16} />
                         ) : (
                           <Volume2 size={16} />
@@ -221,6 +228,15 @@ const MessageBox = ({
                       </button>
                     </div>
                   </div>
+                )}
+
+                {speech.error && speech.active && (
+                  <p
+                    role="status"
+                    className="pb-2 text-[11px] text-amber-600 dark:text-amber-400"
+                  >
+                    {speech.error}
+                  </p>
                 )}
 
                 {isLast &&
