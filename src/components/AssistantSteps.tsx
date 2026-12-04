@@ -13,6 +13,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useState } from 'react';
 import { ResearchBlock, ResearchBlockSubStep } from '@/lib/types';
 import { useChat } from '@/lib/hooks/useChat';
+import { cn } from '@/lib/utils';
+import { splitResearchSteps } from '@/lib/vision/steps-visibility';
 
 const getStepIcon = (step: ResearchBlockSubStep) => {
   if (step.type === 'reasoning') {
@@ -81,25 +83,65 @@ const AssistantSteps = ({
 
   if (!block || block.data.subSteps.length === 0) return null;
 
+  // Расшифровки показываются всегда, вне сворачиваемой панели: это содержимое
+  // скриншота, а не шаг исследования. Иначе после открытия истории текст
+  // скрыт внутри «Research Progress», и пользователь его не видит.
+  const { transcripts, others: otherSteps } = splitResearchSteps(
+    block.data.subSteps,
+  );
+
   return (
     <div className="rounded-lg bg-light-secondary dark:bg-dark-secondary border border-light-200 dark:border-dark-200 overflow-hidden">
-      <button
-        onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full flex items-center justify-between p-3 hover:bg-light-200 dark:hover:bg-dark-200 transition duration-200"
-      >
-        <div className="flex items-center gap-2">
-          <Brain className="w-4 h-4 text-black dark:text-white" />
-          <span className="text-sm font-medium text-black dark:text-white">
-            Research Progress ({block.data.subSteps.length}{' '}
-            {block.data.subSteps.length === 1 ? 'step' : 'steps'})
-          </span>
+      {otherSteps.length > 0 && (
+        <button
+          onClick={() => setIsExpanded(!isExpanded)}
+          className="w-full flex items-center justify-between p-3 hover:bg-light-200 dark:hover:bg-dark-200 transition duration-200"
+        >
+          <div className="flex items-center gap-2">
+            <Brain className="w-4 h-4 text-black dark:text-white" />
+            <span className="text-sm font-medium text-black dark:text-white">
+              Research Progress ({otherSteps.length}{' '}
+              {otherSteps.length === 1 ? 'step' : 'steps'})
+            </span>
+          </div>
+          {isExpanded ? (
+            <ChevronUp className="w-4 h-4 text-black/70 dark:text-white/70" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-black/70 dark:text-white/70" />
+          )}
+        </button>
+      )}
+
+      {transcripts.length > 0 && (
+        <div
+          className={cn(
+            'flex flex-col gap-2 p-3',
+            otherSteps.length > 0 &&
+              'border-t border-light-200 dark:border-dark-200',
+          )}
+        >
+          {transcripts.map((step) => (
+            <div key={step.id} className="flex gap-2">
+              <div className="flex flex-col items-center -mt-0.5">
+                <div className="rounded-full p-1.5 bg-light-100 dark:bg-dark-100 text-black/70 dark:text-white/70">
+                  <ScanText className="w-4 h-4" />
+                </div>
+              </div>
+              <div className="flex-1 pb-1">
+                <span className="text-sm font-medium text-black dark:text-white">
+                  {getStepTitle(step, false)}
+                </span>
+                {/* Только текст, без ссылок: расшифровка скриншота — не
+                    источник, и кликабельных карточек у неё быть не должно,
+                    иначе она выглядит цитатой сайта. */}
+                <p className="mt-1.5 whitespace-pre-wrap break-words text-xs text-black/70 dark:text-white/70">
+                  {step.text}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
-        {isExpanded ? (
-          <ChevronUp className="w-4 h-4 text-black/70 dark:text-white/70" />
-        ) : (
-          <ChevronDown className="w-4 h-4 text-black/70 dark:text-white/70" />
-        )}
-      </button>
+      )}
 
       <AnimatePresence>
         {isExpanded && (
@@ -111,8 +153,8 @@ const AssistantSteps = ({
             className="border-t border-light-200 dark:border-dark-200"
           >
             <div className="p-3 space-y-2">
-              {block.data.subSteps.map((step, index) => {
-                const isLastStep = index === block.data.subSteps.length - 1;
+              {otherSteps.map((step, index) => {
+                const isLastStep = index === otherSteps.length - 1;
                 const isStreaming = loading && isLastStep && !researchEnded;
 
                 return (
@@ -129,7 +171,7 @@ const AssistantSteps = ({
                       >
                         {getStepIcon(step)}
                       </div>
-                      {index < block.data.subSteps.length - 1 && (
+                      {index < otherSteps.length - 1 && (
                         <div className="w-0.5 flex-1 min-h-[20px] bg-light-200 dark:bg-dark-200 mt-1.5" />
                       )}
                     </div>
@@ -215,15 +257,6 @@ const AssistantSteps = ({
                             })}
                           </div>
                         )}
-
-                      {step.type === 'transcript' && step.text && (
-                        // Только текст, без ссылок: расшифровка скриншота —
-                        // не источник, и кликабельных карточек у неё быть не
-                        // должно, иначе она выглядит цитатой сайта.
-                        <p className="mt-1.5 whitespace-pre-wrap break-words text-xs text-black/70 dark:text-white/70">
-                          {step.text}
-                        </p>
-                      )}
 
                       {step.type === 'upload_searching' &&
                         step.queries.length > 0 && (
