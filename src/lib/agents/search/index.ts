@@ -15,6 +15,14 @@ import {
 import { createDbMessageStore, type MessageStore } from './store';
 
 /**
+ * Сколько прошлых расшифровок отдавать модели ответа.
+ *
+ * Уточнение обычно относится к последним скриншотам. Ограничение не даёт
+ * промпту расти без предела в длинном чате.
+ */
+const MAX_REUSED_TRANSCRIPTS = 6;
+
+/**
  * Поисковый агент.
  *
  * Порядок важен для двух требований спецификации:
@@ -295,6 +303,10 @@ class SearchAgent {
    * присланный раньше. Расшифровка уже сохранена в прошлых ответах, поэтому
    * vision не вызывается второй раз, шаг в новом сообщении не создаётся, а в
    * поиск эти строки не идут.
+   *
+   * Берутся только последние ходы. Полная история расшифровок в каждом
+   * вопросе росла бы без предела: двадцать скриншотов подряд уже не помещаются
+   * в разумный промпт, а старые к текущему уточнению обычно не относятся.
    */
   private async readChatImageContext(
     store: MessageStore,
@@ -302,7 +314,12 @@ class SearchAgent {
   ): Promise<string[]> {
     if (!input.historyImageContext?.length) return [];
 
-    return store.readChatTranscripts(input.chatId, input.messageId);
+    const transcripts = await store.readChatTranscripts(
+      input.chatId,
+      input.messageId,
+    );
+
+    return transcripts.slice(-MAX_REUSED_TRANSCRIPTS);
   }
 }
 
