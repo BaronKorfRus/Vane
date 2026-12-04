@@ -47,14 +47,10 @@ RUN apt-get update && apt-get install -y \
 
 WORKDIR /home/vane
 
-COPY --from=builder /home/vane/public ./public
-COPY --from=builder /home/vane/.next/static ./public/_next/static
-COPY --from=builder /home/vane/.next/standalone ./
-COPY --from=builder /home/vane/data ./data
-COPY drizzle ./drizzle
-
-RUN mkdir /home/vane/uploads
-
+# Playwright и SearXNG ставятся ДО копирования сборки приложения: их установка
+# занимает минуты, а сборка меняется на каждой правке. Иначе каждая пересборка
+# заново скачивала бы Chromium и зависимости apt.
+#
 # Версия Playwright ровно та, что в lock-файле и в builder (см. шапку файла).
 COPY --from=builder /home/vane/node_modules/playwright ./node_modules/playwright
 COPY --from=builder /home/vane/node_modules/playwright-core ./node_modules/playwright-core
@@ -89,6 +85,16 @@ RUN cd "/usr/local/searxng/searxng-src" && \
 USER root
 
 WORKDIR /home/vane
+
+# Ниже — только то, что зависит от текущего коммита.
+COPY --from=builder /home/vane/public ./public
+COPY --from=builder /home/vane/.next/static ./public/_next/static
+COPY --from=builder /home/vane/.next/standalone ./
+COPY --from=builder /home/vane/data ./data
+COPY drizzle ./drizzle
+
+RUN mkdir /home/vane/uploads
+
 COPY entrypoint.sh ./entrypoint.sh
 RUN chmod +x ./entrypoint.sh
 RUN sed -i 's/\r$//' ./entrypoint.sh || true
