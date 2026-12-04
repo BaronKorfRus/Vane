@@ -94,7 +94,13 @@ export const useImageAttachments = () => {
 
   const clearImages = useCallback(() => setImages([]), []);
 
-  /** Вставка из буфера: берутся только изображения, текст идёт как обычно. */
+  /**
+   * Вставка из буфера: берутся изображения, текст идёт как обычно.
+   *
+   * В буфере может быть и текст, и картинка — тогда вставка не отменяется,
+   * иначе текст потерялся бы. `preventDefault` нужен только когда в буфере
+   * одни файлы: иначе браузер вставит имя файла в поле ввода.
+   */
   const handlePaste = useCallback(
     async (event: ClipboardEvent | React.ClipboardEvent) => {
       const clipboard = event.clipboardData;
@@ -109,8 +115,14 @@ export const useImageAttachments = () => {
 
       if (files.length === 0) return false;
 
-      // Вставка изображения не должна печатать имя файла в поле ввода.
-      event.preventDefault();
+      const hasText = Array.from(items).some(
+        (item) => item.kind === 'string' && item.type === 'text/plain',
+      );
+
+      if (!hasText) {
+        event.preventDefault();
+      }
+
       await addFiles(files);
       return true;
     },
@@ -140,6 +152,9 @@ export const useImageAttachments = () => {
  * React-события вставки не приходят, если фокус не в поле ввода, а
  * пользователь ждёт, что `Ctrl+V` работает, пока открыт чат. Обработчик
  * пропускает вставку мимо, если она не про изображения.
+ *
+ * Перехват в фазе захвата: вставка текста в поле ввода обрабатывается раньше,
+ * и обработчик должен увидеть событие до того, как поле вставит имя файла.
  */
 export const useDocumentPaste = (
   onPaste: (event: ClipboardEvent) => void,
@@ -150,8 +165,8 @@ export const useDocumentPaste = (
 
     const handler = (event: ClipboardEvent) => onPaste(event);
 
-    document.addEventListener('paste', handler);
+    document.addEventListener('paste', handler, true);
 
-    return () => document.removeEventListener('paste', handler);
+    return () => document.removeEventListener('paste', handler, true);
   }, [onPaste, enabled]);
 };

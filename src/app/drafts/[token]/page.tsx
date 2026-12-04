@@ -26,14 +26,13 @@ import { MAX_IMAGES } from '@/lib/vision/limits';
 /**
  * Черновик, открытый из «Поделиться» на iPhone.
  *
- * Правила этапа 1:
- *  - вложение уже прикреплено и видно, поиск САМ не начинается;
- *  - вопрос вводит пользователь и отправляет сам;
- *  - изображения уходят в распознавание на этапе 2, аудио — на этапе 3.
+ * Вложение уже прикреплено и видно, поиск сам не начинается: вопрос вводит
+ * пользователь и отправляет сам.
  *
- * Пока распознавания нет, вложение остаётся в черновике и в поиск не уходит:
- * отправить картинку в поиск без зрения — анти-цель спецификации. Текст
- * вопроса отправляется как обычный поиск, о чём сказано рядом с кнопкой.
+ * Картинки уменьшаются здесь и уходят в общий путь отправки — тот же, что у
+ * поля ввода: один vision-вызов, тот же шаг расшифровки, та же обработка
+ * ошибок. Ошибка распознавания не удаляет черновик: текст и вложения остаются
+ * для повтора. Аудио ждёт этапа диктовки и остаётся в черновике.
  */
 const DraftPage = () => {
   const params = useParams<{ token: string }>();
@@ -43,6 +42,8 @@ const DraftPage = () => {
 
   const [record, setRecord] = useState<DraftRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Предупреждение рядом с формой: страницу оно не заменяет. */
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
@@ -134,6 +135,7 @@ const DraftPage = () => {
     if ((!text && previews.length === 0) || sending) return;
 
     setSending(true);
+    setNotice(null);
 
     try {
       await putDraftQuestion(token, text).catch(() => undefined);
@@ -152,7 +154,7 @@ const DraftPage = () => {
         } catch (err) {
           // Одно изображение не должно срывать отправку остальных: оно
           // пропускается, а пользователь видит предупреждение.
-          setError(
+          setNotice(
             err instanceof Error
               ? `Одно изображение не удалось подготовить: ${err.message}`
               : 'Одно изображение не удалось подготовить.',
@@ -302,6 +304,12 @@ const DraftPage = () => {
             Отправить
           </button>
         </div>
+
+        {notice && (
+          <p className="text-[11px] text-amber-600 dark:text-amber-400">
+            {notice}
+          </p>
+        )}
       </form>
     </div>
   );

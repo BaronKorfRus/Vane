@@ -19,6 +19,7 @@ import { getAutoMediaSearch } from '../config/clientRegistry';
 import { applyPatch } from 'rfc6902';
 import { Widget } from '@/components/ChatWindow';
 import {
+  useDocumentPaste,
   useImageAttachments,
   type AttachedImage,
 } from '../vision/useImageAttachments';
@@ -552,15 +553,9 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
   // Вставка изображения работает из любого места чата, а не только когда
   // курсор в поле ввода: `Ctrl+V` после скриншота — обычный жест.
-  useEffect(() => {
-    const handler = (event: ClipboardEvent) => {
-      void handleImagePaste(event);
-    };
-
-    document.addEventListener('paste', handler);
-
-    return () => document.removeEventListener('paste', handler);
-  }, [handleImagePaste]);
+  useDocumentPaste((event) => {
+    void handleImagePaste(event);
+  });
 
   useEffect(() => {
     if (isMessagesLoaded && isConfigReady && newChatCreated) {
@@ -795,7 +790,10 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     setResearchEnded(false);
     setMessageAppeared(false);
 
-    if (messages.length <= 1) {
+    if (messages.length <= 1 && clearAfterSend) {
+      // Страница черновика сама уводит в чат после успешной отправки:
+      // подменять её адрес до ответа сервера нельзя, иначе при отказе
+      // распознавания перезагрузка потеряет черновик.
       window.history.replaceState(null, '', `/c/${chatId}`);
     }
 
