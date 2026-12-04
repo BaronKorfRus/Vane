@@ -1,12 +1,17 @@
 import { cn } from '@/lib/utils';
 import { ArrowUp } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import AttachSmall from './MessageInputActions/AttachSmall';
 import ImageAttach, {
   ImageAttachments,
 } from './MessageInputActions/ImageAttach';
+import DictationButton, {
+  DictationError,
+} from './MessageInputActions/DictationButton';
 import { useChat } from '@/lib/hooks/useChat';
+import { insertDictation } from '@/lib/voice/dictation';
+import { useDictation } from '@/lib/voice/useDictation';
 
 const MessageInput = () => {
   const { loading, sendMessage, images } = useChat();
@@ -27,6 +32,63 @@ const MessageInput = () => {
   }, [textareaRows, mode, message]);
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  /**
+   * Позиция курсора на момент начала записи.
+   *
+   * В ref, а не в состоянии: обновление на каждое движение каретки
+   * перерисовывало бы композер без нужды. `null` — поле не в фокусе, текст
+   * дописывается в конец.
+   *
+   * Запоминается при старте записи, а не при её остановке: пока пользователь
+   * говорит, он мог кликнуть в другое место, но текст должен попасть туда,
+   * где был курсор, когда он начал диктовать.
+   */
+  const caretRef = useRef<{ start: number; end: number } | null>(null);
+
+  const rememberCaret = () => {
+    const input = inputRef.current;
+
+    caretRef.current = input
+      ? { start: input.selectionStart, end: input.selectionEnd }
+      : null;
+  };
+
+  /** Куда встанет курсор после вставки; заполняется в обновлении состояния. */
+  const pendingCaretRef = useRef<number | null>(null);
+
+  const dictation = useDictation({
+    onText: (text) => {
+      const caret = caretRef.current;
+
+      setMessage((current) => {
+        const result = insertDictation({
+          value: current,
+          selectionStart: caret?.start ?? null,
+          selectionEnd: caret?.end ?? null,
+          dictated: text,
+        });
+
+        pendingCaretRef.current = result.caret;
+        return result.value;
+      });
+    },
+  });
+
+  // Курсор ставится после того, как React применит новое значение поля.
+  useEffect(() => {
+    const caret = pendingCaretRef.current;
+    if (caret === null) return;
+
+    pendingCaretRef.current = null;
+
+    const input = inputRef.current;
+    if (!input) return;
+
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    caretRef.current = { start: caret, end: caret };
+  }, [message]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -79,10 +141,14 @@ const MessageInput = () => {
       <ImageAttachments />
       {mode === 'single' && <AttachSmall />}
       {mode === 'single' && <ImageAttach />}
+      {mode === 'single' && <DictationButton dictation={dictation} />}
       <TextareaAutosize
         ref={inputRef}
         value={message}
         onChange={(e) => setMessage(e.target.value)}
+        onSelect={rememberCaret}
+        onClick={rememberCaret}
+        onKeyUp={rememberCaret}
         onHeightChange={(height, props) => {
           setTextareaRows(Math.ceil(height / props.rowHeight));
         }}
@@ -102,6 +168,7 @@ const MessageInput = () => {
           <div className="flex flex-row items-center space-x-1">
             <AttachSmall />
             <ImageAttach />
+            <DictationButton dictation={dictation} />
           </div>
           <button
             disabled={!canSend || loading}
@@ -111,6 +178,9 @@ const MessageInput = () => {
           </button>
         </div>
       )}
+      <div className="absolute left-0 right-0 top-full">
+        <DictationError dictation={dictation} />
+      </div>
     </form>
   );
 };

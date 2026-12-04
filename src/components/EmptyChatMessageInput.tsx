@@ -7,7 +7,12 @@ import Attach from './MessageInputActions/Attach';
 import ImageAttach, {
   ImageAttachments,
 } from './MessageInputActions/ImageAttach';
+import DictationButton, {
+  DictationError,
+} from './MessageInputActions/DictationButton';
 import { useChat } from '@/lib/hooks/useChat';
+import { insertDictation } from '@/lib/voice/dictation';
+import { useDictation } from '@/lib/voice/useDictation';
 import ModelSelector from './MessageInputActions/ChatModelSelector';
 
 const EmptyChatMessageInput = () => {
@@ -17,6 +22,56 @@ const EmptyChatMessageInput = () => {
   const [message, setMessage] = useState('');
 
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+
+  /**
+   * Курсор на момент старта записи и курсор после вставки.
+   *
+   * Первый — потому что за время диктовки фокус мог уйти, а текст должен
+   * попасть туда, где пользователь начал говорить. Второй — чтобы поставить
+   * каретку после вставленного фрагмента, когда React применит значение.
+   */
+  const caretRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingCaretRef = useRef<number | null>(null);
+
+  const rememberCaret = () => {
+    const input = inputRef.current;
+
+    caretRef.current = input
+      ? { start: input.selectionStart, end: input.selectionEnd }
+      : null;
+  };
+
+  const dictation = useDictation({
+    onText: (text) => {
+      const caret = caretRef.current;
+
+      setMessage((current) => {
+        const result = insertDictation({
+          value: current,
+          selectionStart: caret?.start ?? null,
+          selectionEnd: caret?.end ?? null,
+          dictated: text,
+        });
+
+        pendingCaretRef.current = result.caret;
+        return result.value;
+      });
+    },
+  });
+
+  useEffect(() => {
+    const caret = pendingCaretRef.current;
+    if (caret === null) return;
+
+    pendingCaretRef.current = null;
+
+    const input = inputRef.current;
+    if (!input) return;
+
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    caretRef.current = { start: caret, end: caret };
+  }, [message]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -69,10 +124,14 @@ const EmptyChatMessageInput = () => {
           ref={inputRef}
           value={message}
           onChange={(e) => setMessage(e.target.value)}
+          onSelect={rememberCaret}
+          onClick={rememberCaret}
+          onKeyUp={rememberCaret}
           minRows={2}
           className="px-2 bg-transparent placeholder:text-[15px] placeholder:text-black/50 dark:placeholder:text-white/50 text-sm text-black dark:text-white resize-none focus:outline-none w-full max-h-24 lg:max-h-36 xl:max-h-48"
           placeholder="Ask anything..."
         />
+        <DictationError dictation={dictation} />
         <div className="flex flex-row items-center justify-between mt-4">
           <Optimization />
           <div className="flex flex-row items-center space-x-2">
@@ -81,6 +140,7 @@ const EmptyChatMessageInput = () => {
               <ModelSelector />
               <Attach />
               <ImageAttach />
+              <DictationButton dictation={dictation} />
             </div>
             <button
               disabled={message.trim().length === 0 && images.length === 0}

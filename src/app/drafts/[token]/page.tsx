@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -22,6 +22,11 @@ import {
 import { useChat } from '@/lib/hooks/useChat';
 import { downscaleBrowserImage } from '@/lib/vision/client';
 import { MAX_IMAGES } from '@/lib/vision/limits';
+import { insertDictation, dictationErrorMessage } from '@/lib/voice/dictation';
+import { transcribeAudioBlob, useDictation } from '@/lib/voice/useDictation';
+import DictationButton, {
+  DictationError,
+} from '@/components/MessageInputActions/DictationButton';
 
 /**
  * Черновик, открытый из «Поделиться» на iPhone.
@@ -47,6 +52,51 @@ const DraftPage = () => {
   const [loading, setLoading] = useState(true);
   const [question, setQuestion] = useState('');
   const [sending, setSending] = useState(false);
+
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const caretRef = useRef<{ start: number; end: number } | null>(null);
+  const pendingCaretRef = useRef<number | null>(null);
+
+  const rememberCaret = () => {
+    const input = textareaRef.current;
+
+    caretRef.current = input
+      ? { start: input.selectionStart, end: input.selectionEnd }
+      : null;
+  };
+
+  /** Вставить текст с микрофона в позицию курсора черновика. */
+  const dictation = useDictation({
+    onText: (text) => {
+      const caret = caretRef.current;
+
+      setQuestion((current) => {
+        const result = insertDictation({
+          value: current,
+          selectionStart: caret?.start ?? null,
+          selectionEnd: caret?.end ?? null,
+          dictated: text,
+        });
+
+        pendingCaretRef.current = result.caret;
+        return result.value;
+      });
+    },
+  });
+
+  useEffect(() => {
+    const caret = pendingCaretRef.current;
+    if (caret === null) return;
+
+    pendingCaretRef.current = null;
+
+    const input = textareaRef.current;
+    if (!input) return;
+
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    caretRef.current = { start: caret, end: caret };
+  }, [question]);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -115,6 +165,55 @@ const DraftPage = () => {
     },
     [previews],
   );
+
+  /**
+   * Расшифровка вложенного M4A в редактируемый текст.
+   *
+   * Тот же путь, что у микрофона: `decodeToPcm` → `transcribePcm`. Пользователь
+   * нажимает кнопку сам — автоматически ничего не отправляется. После успеха
+   * текст попадает в поле, где его можно править; файл остаётся в черновике.
+   */
+  const [audioBusy, setAudioBusy] = useState(false);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+
+  const transcribeDraftAudio = async () => {
+    if (!record || !audio || audioBusy) return;
+
+    const blob = record.blobs[audio.index];
+    if (!blob) {
+      setAudioNotice('Аудио не найдено в черновике.');
+      return;
+    }
+
+    setAudioBusy(true);
+    setAudioNotice(null);
+
+    try {
+      const result = await transcribeAudioBlob(blob);
+
+      if (!result.ok) {
+        setAudioNotice(dictationErrorMessage(result.error));
+        return;
+      }
+
+      const text = result.text.trim();
+
+      if (!text) {
+        setAudioNotice('В записи не распознана речь.');
+        return;
+      }
+
+      // Текст дописывается в конец поля черновика: пользователь мог уже
+      // начать печатать вопрос, и затирать его нельзя.
+      setQuestion((current) => {
+        const joined = current.trim().length > 0 ? `${current.trim()} ${text}` : text;
+        pendingCaretRef.current = joined.length;
+        return joined;
+      });
+    } finally {
+      setAudioBusy(false);
+    }
+  };
 
   const clearDraft = async () => {
     await deleteDraft(token).catch(() => undefined);
@@ -253,44 +352,69 @@ const DraftPage = () => {
       )}
 
       {audio && (
-        <p className="rounded-md bg-light-100 px-3 py-2 text-[11px] text-black/60 dark:bg-dark-100 dark:text-white/60">
-          Аудио останется здесь: расшифровка с микрофона появится позже.
-        </p>
-      )}
-
-      {audio && (
-        <div className="flex items-start gap-2 rounded-lg border border-light-200 dark:border-dark-200 p-3">
-          <Mic size={16} className="mt-[2px] shrink-0 text-sky-500" />
-          <div className="flex flex-col gap-1">
-            <p className="text-xs text-black/70 dark:text-white/70">
-              Аудио сохранено в черновике ({(audio.bytes / 1024).toFixed(0)} КБ).
-            </p>
-            <p className="text-[11px] text-black/50 dark:text-white/50">
-              Расшифровка с микрофона и вложенного файла появится на этапе
-              диктовки. Файл никуда не отправляется.
-            </p>
+        <div className="flex flex-col gap-2 rounded-lg border border-light-200 p-3 dark:border-dark-200">
+          <div className="flex items-start gap-2">
+            <Mic size={16} className="mt-[2px] shrink-0 text-sky-500" />
+            <div className="flex flex-col gap-1">
+              <p className="text-xs text-black/70 dark:text-white/70">
+                Аудио сохранено в черновике ({(audio.bytes / 1024).toFixed(0)} КБ).
+              </p>
+              <p className="text-[11px] text-black/50 dark:text-white/50">
+                Расшифровка идёт на этом устройстве до отправки. Звук уходит
+                только на локальный Vane, не в интернет.
+              </p>
+            </div>
           </div>
+
+          <button
+            type="button"
+            onClick={() => void transcribeDraftAudio()}
+            disabled={audioBusy}
+            className="flex items-center justify-center gap-1 self-start rounded-full bg-sky-500 px-3 py-1.5 text-[11px] text-white transition disabled:bg-[#e0e0dc] disabled:text-black/40 dark:disabled:bg-[#ececec21] dark:disabled:text-white/40"
+          >
+            {audioBusy ? (
+              <LoaderCircle size={13} className="animate-spin" />
+            ) : (
+              <Mic size={13} />
+            )}
+            {audioBusy ? 'Распознаю…' : 'Распознать аудио в текст'}
+          </button>
+
+          {audioNotice && (
+            <p className="text-[11px] text-amber-600 dark:text-amber-400">
+              {audioNotice}
+            </p>
+          )}
         </div>
       )}
 
       <form onSubmit={submit} className="flex flex-col gap-3">
         <textarea
+          ref={textareaRef}
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
-          rows={3}
+          onSelect={rememberCaret}
+          onClick={rememberCaret}
+          onKeyUp={rememberCaret}
+          rows={4}
           placeholder="Введите вопрос по вложению…"
           className="w-full resize-none rounded-2xl border border-light-200 bg-light-secondary px-4 py-3 text-sm text-black placeholder:text-black/50 focus:outline-none dark:border-dark-200 dark:bg-dark-secondary dark:text-white dark:placeholder:text-white/50"
         />
 
+        <DictationError dictation={dictation} />
+
         <div className="flex items-center justify-between">
-          <button
-            type="button"
-            onClick={clearDraft}
-            className="flex items-center gap-1 text-xs text-black/50 hover:text-black/80 dark:text-white/50 dark:hover:text-white/80"
-          >
-            <Trash2 size={13} />
-            Закрыть черновик
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={clearDraft}
+              className="flex items-center gap-1 text-xs text-black/50 hover:text-black/80 dark:text-white/50 dark:hover:text-white/80"
+            >
+              <Trash2 size={13} />
+              Закрыть черновик
+            </button>
+            <DictationButton dictation={dictation} />
+          </div>
 
           <button
             type="submit"
