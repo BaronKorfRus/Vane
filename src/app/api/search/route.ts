@@ -8,6 +8,7 @@ import { readJsonBody } from '@/lib/vision/request';
 import { prepareVisionContext } from '@/lib/vision/prepare';
 import { parseHistoryImageContext } from '@/lib/vision/context';
 import { isVisionError, visionErrorResponse } from '@/lib/vision/respond';
+import { buildSearchJson } from '@/lib/vision/search-response';
 
 interface ChatRequestBody {
   optimizationMode: 'speed' | 'balanced' | 'quality';
@@ -135,9 +136,7 @@ export const POST = async (req: Request) => {
               // ответ на обычный запрос не меняется.
               resolve(
                 Response.json(
-                  images.length > 0
-                    ? { message, sources, imageContext: images }
-                    : { message, sources },
+                  buildSearchJson({ message, sources, imageContext: images }),
                   { status: 200 },
                 ),
               );
