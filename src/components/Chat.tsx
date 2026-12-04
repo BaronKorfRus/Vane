@@ -5,10 +5,9 @@ import MessageInput from './MessageInput';
 import MessageBox from './MessageBox';
 import MessageBoxLoading from './MessageBoxLoading';
 import { useChat } from '@/lib/hooks/useChat';
-import { stopSpeech } from '@/lib/tts/player';
 
 const Chat = () => {
-  const { sections, loading, messageAppeared, messages, chatId } = useChat();
+  const { sections, loading, messageAppeared, messages } = useChat();
 
   const [dividerWidth, setDividerWidth] = useState(0);
   const dividerRef = useRef<HTMLDivElement | null>(null);
@@ -58,22 +57,6 @@ const Chat = () => {
       lastScrolledRef.current = sections.length;
     }
   }, [messages]);
-
-  // Смена чата обрывает озвучку: старый ответ больше не на экране, и держать
-  // его звук в новом чате нельзя. Первое присвоение id новому чату сменой не
-  // считается: иначе озвучка, начатая сразу после ответа, обрывалась бы,
-  // когда сервер сохранит чат и пришлёт его id.
-  const previousChatId = useRef<string | undefined>(chatId);
-
-  useEffect(() => {
-    if (previousChatId.current && previousChatId.current !== chatId) {
-      stopSpeech();
-    }
-
-    previousChatId.current = chatId;
-  }, [chatId]);
-
-  useEffect(() => () => stopSpeech(), []);
 
   return (
     <div className="flex flex-col space-y-6 pt-8 pb-44 lg:pb-28 sm:mx-4 md:mx-8">
