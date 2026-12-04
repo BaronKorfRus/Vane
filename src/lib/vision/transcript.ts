@@ -157,8 +157,10 @@ export const parseVisionTranscript = ({
     .map((entry) => ({ index: entry.index, text: entry.text.trim() }));
 };
 
+/** Заголовок одной записи: по нему видно, к какому изображению относится текст. */
+export const formatTranscriptEntry = ({ index, text }: ImageTranscript): string =>
+  `Изображение ${index}:\n${text}`;
+
 /** Собрать ответ в один текстовый шаг для блока исследования. */
 export const formatTranscriptStep = (transcripts: ImageTranscript[]): string =>
-  transcripts
-    .map((t) => `Изображение ${t.index}:\n${t.text}`)
-    .join('\n\n');
+  transcripts.map(formatTranscriptEntry).join('\n\n');

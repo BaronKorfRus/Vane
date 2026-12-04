@@ -17,6 +17,7 @@ import { VisionError } from './errors';
 import { parseImageDataUrls } from './images';
 import { MAX_JSON_BODY_BYTES } from './limits';
 import { resolveVisionModel } from './model';
+import { formatTranscriptEntry } from './transcript';
 
 type RegistryLike = Parameters<typeof resolveVisionModel>[0];
 
@@ -89,5 +90,5 @@ export const prepareVisionContext = async ({
 
   return transcripts
     .sort((a, b) => a.index - b.index)
-    .map((entry) => `Изображение ${entry.index}:\n${entry.text}`);
+    .map(formatTranscriptEntry);
 };
