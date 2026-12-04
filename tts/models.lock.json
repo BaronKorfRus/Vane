@@ -1,0 +1,25 @@
+{
+  "engine": "silero-v5-cis-base-nostress",
+  "license": "MIT",
+  "voice": "ru_ekaterina",
+  "sampleRate": 48000,
+  "silero": {
+    "url": "https://models.silero.ai/models/tts/ru/v5_cis_base_nostress.pt",
+    "sha256": "0405777e332906f0644e08a680f7cfdc2137ea864090079c1fdd30a43c1b8761",
+    "bytes": 91685438,
+    "sha256ObservedAt": "2026-12-05"
+  },
+  "ruaccent": {
+    "pypi": "1.6.0",
+    "repository": "ruaccent/accentuator",
+    "revision": "b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855",
+    "omographModel": "turbo3.1",
+    "useDictionary": true
+  },
+  "torch": "2.6.0+cpu",
+  "notes": [
+    "Веса не хранятся в репозитории: их скачивает и проверяет Dockerfile.",
+    "RUAccent кешируется при сборке образа в /opt/tts/ruaccent; в рантайме сеть не нужна.",
+    "Эталонный SHA256 снят с https://models.silero.ai 2026-12-05; Dockerfile сверяет его при сборке."
+  ]
+}
