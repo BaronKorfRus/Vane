@@ -592,6 +592,106 @@
     "@jridgewell/resolve-uri" "^3.1.0"
     "@jridgewell/sourcemap-codec" "^1.4.14"
 
+"@koromix/koffi-android-arm64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-android-arm64/-/koffi-android-arm64-3.4.0.tgz#79737b62d9b33d1d25066fcf22de3b600b059e1a"
+  integrity sha512-e+zGE7f61csB9F9y/fnvpgHbcaiRs9t6aOP1SOjQiCwo2sXX77Rx7FXacMUSOYvVsz7hTRB3bp2ynGi7dI8oOA==
+
+"@koromix/koffi-android-x64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-android-x64/-/koffi-android-x64-3.4.0.tgz#c5836f5791857f3c2430217028fb57e2bd64301c"
+  integrity sha512-tY5OdQF6fEL9B/uNs9ZcQmV2PmHXvuQ8HWL3LJalO0ki+QLg5/KafcK21+Q7V7J1kUegUWf+YO+s98S38/Pv0Q==
+
+"@koromix/koffi-darwin-arm64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-darwin-arm64/-/koffi-darwin-arm64-3.4.0.tgz#cb08bd7e7b2a79ef348861a7986ce3ea08c54344"
+  integrity sha512-moMbYr1KioNaA1vkX7zCiwEvg58UY/04SYyJoVHebyAta7mRQCrZ2rorn50eXvC1urU8qFQmlXkx2WM6KlXCIQ==
+
+"@koromix/koffi-darwin-x64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-darwin-x64/-/koffi-darwin-x64-3.4.0.tgz#ef2f867ec21ba32391b1b1084f7b58dfb96e3d27"
+  integrity sha512-aXrRkYf/+dPJqy64xZC5OpDUox8ewJy904Ao4/fGv3n/1FvlxunnmhZm3m681ikL9x09uU0pfIFyOWQ5j7ZeoA==
+
+"@koromix/koffi-freebsd-arm64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-freebsd-arm64/-/koffi-freebsd-arm64-3.4.0.tgz#600c12a77772c6385d861d276730a953e62022ab"
+  integrity sha512-S3MTBoU9iTAK05DBDV91scr/ftsz7nJ4cxr158oPah+vDo4a2GQbxJvC3prvDBpBVl0LmZsuTHimkTYC28LXcA==
+
+"@koromix/koffi-freebsd-ia32@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-freebsd-ia32/-/koffi-freebsd-ia32-3.4.0.tgz#a6f96b6963dea3ceb82d45c540da9b0ca3533f89"
+  integrity sha512-IjEfJ8gOczHRXOc355Tp+oC/km21qS4l6xj0J82eH0FvlZj+L8deu+idgrIYwVAuKDGCH3pinfTqqgakKsqhlg==
+
+"@koromix/koffi-freebsd-x64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-freebsd-x64/-/koffi-freebsd-x64-3.4.0.tgz#1641d625f0df6c196b687cca9af84b3edf240980"
+  integrity sha512-sc6UwocxW+BtwDzW6u2/H80rEPnI2e8p847IyWBN7gUcysd/FFRdOOMwP6N40DgCUl7/rPZoJ98xLqKlH+YsNA==
+
+"@koromix/koffi-linux-arm64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-arm64/-/koffi-linux-arm64-3.4.0.tgz#45a5162e0f1e034c29762d13d310ffb34469ab89"
+  integrity sha512-gFlLgAQ812o4FPu5w5wIpR47zWgO50AY18D1+yX7PZ8I+Q+VO8Pe9mj+K10i8EwXEuz1a+hhLErPVMLzLXJ9bA==
+
+"@koromix/koffi-linux-arm@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-arm/-/koffi-linux-arm-3.4.0.tgz#9301418b6f77f6dc994d30537d3e0343cc5fd937"
+  integrity sha512-aXZG3z4tqFp6bqbAZDgZNQTiRZJxs6gEI18clBjfmByMPnYExfi6mrU0zKxX4ZqLiMaZ0/5ocwidz49c04MCMw==
+
+"@koromix/koffi-linux-ia32@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-ia32/-/koffi-linux-ia32-3.4.0.tgz#c19e9d8946fab200ddf07250a2222fded29e72a0"
+  integrity sha512-1bFy3UsBfR2BrqG1rPdVftxdtRnu/ivZ1PYghzuRJNSzmpPMk0xjJ5lTXvuudPMqr3ShYL31I65d5DoyT1ar4Q==
+
+"@koromix/koffi-linux-loong64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-loong64/-/koffi-linux-loong64-3.4.0.tgz#958e930bfcbb2045c819aed9696b58003ceab997"
+  integrity sha512-hUWHpaZcaWDDjBfzu2t3V7JoJRtRRGcy+UeLzV3KQPAob6QeaF0e0yF1I2Kq0FgKJWgZN1hn8oZSLHU4zSOX8Q==
+
+"@koromix/koffi-linux-ppc64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-ppc64/-/koffi-linux-ppc64-3.4.0.tgz#9f3be8e8827d64a5e4a1ffd92faf7e955e45596d"
+  integrity sha512-/p3IY6bLqXI6VRpM3tj+KEp6r4jKF5x0x7raYQ3YrMvFry/D04GPVpUa3OZou7vUf5HtFpDCCqfWfGDwn1CIgg==
+
+"@koromix/koffi-linux-riscv64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-riscv64/-/koffi-linux-riscv64-3.4.0.tgz#ed6957a3e509568593a16ca0fa0fbce921582a02"
+  integrity sha512-Y3ZyAfr/vZOW7KTlrZsHRDaL6iC5ybo/TyLDOnAtXsdF8O0+TVxCaf+WabZTQe27Aepw/MUbhMcNA9OIdc8d0g==
+
+"@koromix/koffi-linux-x64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-linux-x64/-/koffi-linux-x64-3.4.0.tgz#8bb2815273487e0d30fc24ae90580230c3ebfcba"
+  integrity sha512-GWxHMZC068+Mn1tBE33HyaeAnCVnxW8xi7OZ54vDHbDlTmaULh7Zu5nAA2OntFmvy4ovXu2+4JzcgGVgE2ngcA==
+
+"@koromix/koffi-openbsd-arm64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-openbsd-arm64/-/koffi-openbsd-arm64-3.4.0.tgz#608e2d10a08f08c0973632691ccacecee97a876c"
+  integrity sha512-9bP8zy9yhhkovs2UQcZtmWQuw8024AqJ+BgoRQ3Xm32p0mYFncYVX8MOhT+RmUAM5kUgOaBaV1j4pvpOExLSxg==
+
+"@koromix/koffi-openbsd-ia32@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-openbsd-ia32/-/koffi-openbsd-ia32-3.4.0.tgz#385ddbfeca460163290d91a862d5c3d2e8e0d032"
+  integrity sha512-ahAFqd6WYJeYGosYuqIGJz2W6bf98oT1WIWGunf4iCf9Bx9E/qODL0gRhP0JYrGHdK5JB6egq21XDGZoncBQsA==
+
+"@koromix/koffi-openbsd-x64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-openbsd-x64/-/koffi-openbsd-x64-3.4.0.tgz#4bce303ecd2f741c1324ec7d7a0649405beba858"
+  integrity sha512-LBUfOcMsmV1dWgAYNHskBwR7k9+5qz6ctM8drtCW1CBk4zEayEqSWrRJSfQv4y8ULoZTQW4jRSuofzhMfGqo1A==
+
+"@koromix/koffi-win32-arm64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-win32-arm64/-/koffi-win32-arm64-3.4.0.tgz#4d6324f6776b9f55cb097dd621e8dc19ab7628e8"
+  integrity sha512-RweMwLeYUm3XC5ttvpeHdALxUAx13+9iooq0MkZROUVCwZI20FfQyyHB2he0MoT0Ehv+ssZ+B3QJBzvkqB2ZVw==
+
+"@koromix/koffi-win32-ia32@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-win32-ia32/-/koffi-win32-ia32-3.4.0.tgz#6e80aa192254b9e3bc81974fe88e5c6284bd5efe"
+  integrity sha512-OoZySyl5PEmSNBqJN5/yf+ewGZUbhUbDix0gAhZ28SUOcTfY4NuBQY/HgUaUrDcO8p9Rck2acDcc/AnxiadGWg==
+
+"@koromix/koffi-win32-x64@3.4.0":
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/@koromix/koffi-win32-x64/-/koffi-win32-x64-3.4.0.tgz#fb00e2383d0b6f03a9f7616e6b7792bd481a49d3"
+  integrity sha512-wYmu8Oj8wsCqflLbiqS/s/quoYaonIr/K50o9YQljRUT0qMFGO8gI1JczHwdGHbfZkksJg9GRIiKN6tsyQxNqA==
+
 "@mozilla/readability@^0.6.0":
   version "0.6.0"
   resolved "https://registry.yarnpkg.com/@mozilla/readability/-/readability-0.6.0.tgz#134e3ce3ff1676716e550de0b8de957bcc59208b"
@@ -1157,6 +1257,31 @@
   version "0.1.22"
   resolved "https://registry.yarnpkg.com/@toolsycc/json-repair/-/json-repair-0.1.22.tgz#7ad0eb30c4ef1c4286ad3487dc1bbda562f09986"
   integrity sha512-IMrsxovS9a5pWGRxMCDQDW8FKKEZI/yK/HMcyJlbnd/s+Mk0dRtGr1BFicL276gDsPvb/JfNHtHSi1oc0eY1jA==
+
+"@transcribe-cpp/darwin-arm64-metal@0.5.2":
+  version "0.5.2"
+  resolved "https://registry.yarnpkg.com/@transcribe-cpp/darwin-arm64-metal/-/darwin-arm64-metal-0.5.2.tgz#952e2c3fd3561e368d96228d4d65d9ad9bcb042d"
+  integrity sha512-4ekoEt3V1Z5FkluAMETT3ZTOBrVX8cNYlWlXCi0LRIlcyZXYDngmwJ3xVt02O7ZF09r6Ox16TShHq8S9k2lU5w==
+
+"@transcribe-cpp/darwin-x64-cpu@0.5.2":
+  version "0.5.2"
+  resolved "https://registry.yarnpkg.com/@transcribe-cpp/darwin-x64-cpu/-/darwin-x64-cpu-0.5.2.tgz#e5d64f336add37a1ab079f033c60f3adb1f26335"
+  integrity sha512-DU5cOvwdwB0zgFzrAFVjeGpCcWP3RX014Kwkp9AplWkAVy5U5MztZ2yu/w3a7Sg0zUSYe+YT9+QlDXR32N4JGw==
+
+"@transcribe-cpp/linux-arm64-cpu-vulkan@0.5.2":
+  version "0.5.2"
+  resolved "https://registry.yarnpkg.com/@transcribe-cpp/linux-arm64-cpu-vulkan/-/linux-arm64-cpu-vulkan-0.5.2.tgz#fbf5a598c277331733f71e922212ff802eefe930"
+  integrity sha512-BVPe/AmMBi0jYo2SUZVdFYkb3zZkoW+xJbU4UqMqJodBr37ppWVBOMeadcRjrO8KG43Tcubv05T1pPTRdaUuuw==
+
+"@transcribe-cpp/linux-x64-cpu-vulkan@0.5.2":
+  version "0.5.2"
+  resolved "https://registry.yarnpkg.com/@transcribe-cpp/linux-x64-cpu-vulkan/-/linux-x64-cpu-vulkan-0.5.2.tgz#b8716afd3e6d8c4a549f5fcbaaa68e1c9b21f02d"
+  integrity sha512-2+fJ6guN69ebLN9rK7qUYEH3jltAqnAu+YDWx1E2MT6KlWDTNOO0mo4d7EtwBYg+Z8uB4WM+SEHD0EeJvWPOnQ==
+
+"@transcribe-cpp/win32-x64-cpu-vulkan@0.5.2":
+  version "0.5.2"
+  resolved "https://registry.yarnpkg.com/@transcribe-cpp/win32-x64-cpu-vulkan/-/win32-x64-cpu-vulkan-0.5.2.tgz#682f727baffed62a5ffb3f23b4d4ab04cc3a2b43"
+  integrity sha512-Vj8roAQevjvNsc7Tiqcyn53Ft8cjjcA5ZbfhRXx2V9zOAVggwWZqlEbxjNkUXEYGQjFRj3mRNoToACQ+HdZqzw==
 
 "@tybys/wasm-util@^0.10.0":
   version "0.10.1"
@@ -4002,6 +4127,32 @@ keyv@^4.5.3:
   dependencies:
     json-buffer "3.0.1"
 
+koffi@^3.0.2:
+  version "3.4.0"
+  resolved "https://registry.yarnpkg.com/koffi/-/koffi-3.4.0.tgz#ef1e5144d34b02809e3c16048d5f584461588bb9"
+  integrity sha512-JwFEg0UpPTphr2maaMcpOMAHGg84M5TFhfzMOY5t1JDwwU+erwSm6eLFhhxVELI3yr1F0g3j2BP7zi0L+1rp3Q==
+  optionalDependencies:
+    "@koromix/koffi-android-arm64" "3.4.0"
+    "@koromix/koffi-android-x64" "3.4.0"
+    "@koromix/koffi-darwin-arm64" "3.4.0"
+    "@koromix/koffi-darwin-x64" "3.4.0"
+    "@koromix/koffi-freebsd-arm64" "3.4.0"
+    "@koromix/koffi-freebsd-ia32" "3.4.0"
+    "@koromix/koffi-freebsd-x64" "3.4.0"
+    "@koromix/koffi-linux-arm" "3.4.0"
+    "@koromix/koffi-linux-arm64" "3.4.0"
+    "@koromix/koffi-linux-ia32" "3.4.0"
+    "@koromix/koffi-linux-loong64" "3.4.0"
+    "@koromix/koffi-linux-ppc64" "3.4.0"
+    "@koromix/koffi-linux-riscv64" "3.4.0"
+    "@koromix/koffi-linux-x64" "3.4.0"
+    "@koromix/koffi-openbsd-arm64" "3.4.0"
+    "@koromix/koffi-openbsd-ia32" "3.4.0"
+    "@koromix/koffi-openbsd-x64" "3.4.0"
+    "@koromix/koffi-win32-arm64" "3.4.0"
+    "@koromix/koffi-win32-ia32" "3.4.0"
+    "@koromix/koffi-win32-x64" "3.4.0"
+
 language-subtag-registry@^0.3.20:
   version "0.3.23"
   resolved "https://registry.yarnpkg.com/language-subtag-registry/-/language-subtag-registry-0.3.23.tgz#23529e04d9e3b74679d70142df3fd2eb6ec572e7"
@@ -5787,6 +5938,19 @@ tr46@~0.0.3:
   version "0.0.3"
   resolved "https://registry.yarnpkg.com/tr46/-/tr46-0.0.3.tgz#8184fd347dac9cdc185992f3a6622e14b9d9ab6a"
   integrity sha512-N3WMsuqV66lT30CrXNbEjx4GEwlow3v6rr4mCcv6prnfwhS01rkgyFdjPNBYd9br7LpXV1+Emh01fHnq2Gdgrw==
+
+transcribe-cpp@0.5.2:
+  version "0.5.2"
+  resolved "https://registry.yarnpkg.com/transcribe-cpp/-/transcribe-cpp-0.5.2.tgz#df00bc232154cad14826243ce4091108437de20d"
+  integrity sha512-/rUvydeHsF821QuhZ2LrO3d2f9/Qkw3ueBDYp6EkOED1/7sZgegTA6yUA+WKyZWoGQe/0mg2Fz1Lut5x6qQSDg==
+  dependencies:
+    koffi "^3.0.2"
+  optionalDependencies:
+    "@transcribe-cpp/darwin-arm64-metal" "0.5.2"
+    "@transcribe-cpp/darwin-x64-cpu" "0.5.2"
+    "@transcribe-cpp/linux-arm64-cpu-vulkan" "0.5.2"
+    "@transcribe-cpp/linux-x64-cpu-vulkan" "0.5.2"
+    "@transcribe-cpp/win32-x64-cpu-vulkan" "0.5.2"
 
 trim-repeated@^1.0.0:
   version "1.0.0"

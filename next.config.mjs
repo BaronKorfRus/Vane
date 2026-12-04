@@ -16,12 +16,23 @@ const nextConfig = {
     'playwright',
     'officeparser',
     'file-type',
+    // Нативная библиотека распознавания речи: koffi грузит .so через dlopen,
+    // поэтому пакет должен остаться внешним и попасть в standalone как есть.
+    'transcribe-cpp',
+    'koffi',
   ],
   outputFileTracingIncludes: {
     '/api/**': [
       './node_modules/@napi-rs/canvas/**',
       './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
       './node_modules/@napi-rs/canvas-linux-x64-musl/**',
+    ],
+    // Standalone-сборка не выводит содержимое внешних пакетов по умолчанию:
+    // без этого файла маршрут /api/transcribe в образе не найдёт .so и GGUF.
+    '/api/transcribe': [
+      './node_modules/transcribe-cpp/**',
+      './node_modules/@transcribe-cpp/**',
+      './node_modules/koffi/**',
     ],
   },
   env: {

@@ -112,6 +112,8 @@ COPY scripts/vision-real-check.mjs ./vision-real-check.mjs
 # Сквозной /api/chat со скриншотом и чтение расшифровки из истории (этот
 # маршрут нельзя импортировать в проверках на хосте: нативный SQLite).
 COPY scripts/chat-vision-check.mjs ./chat-vision-check.mjs
+# Проверка распознавания речи: PCM, лимиты, занятость и реальный GGUF.
+COPY scripts/transcribe-check.mjs ./transcribe-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 

@@ -53,6 +53,7 @@
     "rfc6902": "^5.1.2",
     "sonner": "^1.4.41",
     "tailwind-merge": "^2.2.2",
+    "transcribe-cpp": "0.5.2",
     "yahoo-finance2": "^3.10.2",
     "yet-another-react-lightbox": "^3.17.2",
     "zod": "^4.1.12"
@@ -77,6 +78,7 @@
     "typescript": "^5.9.3"
   },
   "optionalDependencies": {
-    "@napi-rs/canvas": "^0.1.87"
+    "@napi-rs/canvas": "^0.1.87",
+    "@transcribe-cpp/linux-x64-cpu-vulkan": "0.5.2"
   }
 }

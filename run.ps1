@@ -5,7 +5,10 @@ param(
     [string]$Volume = 'vane-data',
     [string]$Port = '3300',
     [string]$Image = 'vane-firecrawl:1.12.2',
-    [string]$UploadsVolume = ''
+    [string]$UploadsVolume = '',
+    # Каталог с GGUF распознавания речи (Orca). Монтируется только для чтения;
+    # без него Vane работает как обычно, а /api/transcribe отвечает 503.
+    [string]$ModelsDir = (Join-Path $env:APPDATA 'orca\speech-models\parakeet-tdt-0.6b-v3-int8')
 )
 
 # Собирает runtime-конфиг SearXNG (с ключами), собирает образ Vane из текущего
@@ -143,6 +146,28 @@ if ($UploadsVolume) {
     $runArgs += @('-v', "${UploadsVolume}:/home/vane/uploads")
 }
 
+# Распознавание речи: каталог Orca с GGUF монтируется ТОЛЬКО на чтение.
+# Если модели нет, монтирование пропускается — Vane стартует без неё, а
+# /api/transcribe отвечает 503. Копировать модель в образ нельзя: это лишние
+# 705 МиБ и вторая копия файла.
+$gguf = Join-Path $ModelsDir 'parakeet-tdt-0.6b-v3-Q8_0.gguf'
+
+if (Test-Path $gguf) {
+    $resolvedModels = (Resolve-Path $ModelsDir).Path
+    $runArgs += @('-v', "${resolvedModels}:/models:ro")
+    $runArgs += @('-e', 'TRANSCRIBE_MODEL_PATH=/models/parakeet-tdt-0.6b-v3-Q8_0.gguf')
+    Write-Host "Speech model: $gguf (read-only)"
+} else {
+    Write-Warning "Speech model not found: $gguf. Dictation will answer 503."
+}
+
+# Язык и число потоков — необязательные настройки. Пустой язык означает
+# автоопределение (Parakeet v3 знает ru и uk).
+foreach ($key in @('TRANSCRIBE_LANGUAGE', 'TRANSCRIBE_THREADS')) {
+    $value = [Environment]::GetEnvironmentVariable($key)
+    if ($value) { $runArgs += @('-e', "$key=$value") }
+}
+
 # Переменные цикла названы $key, а не $name: PowerShell не различает регистр,
 # и `$name` затирал бы параметр `$Name` (имя контейнера) — из-за этого итоговые
 # подсказки печатались с именем переменной окружения вместо имени контейнера.
@@ -179,5 +204,7 @@ Write-Host 'Scrape check (local vs Firecrawl):'
 Write-Host "  docker exec $Name node /home/vane/scrape-check.mjs"
 Write-Host 'SearXNG check:'
 Write-Host "  docker exec $Name node /home/vane/searx-check.mjs"
+Write-Host 'Transcribe check:'
+Write-Host "  docker exec $Name node /home/vane/transcribe-check.mjs"
 Write-Host 'Usage (Firecrawl credits):'
 Write-Host "  docker exec $Name cat /home/vane/data/firecrawl-usage.json"
