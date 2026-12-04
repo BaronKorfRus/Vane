@@ -26,13 +26,18 @@ const nextConfig = {
       './node_modules/@napi-rs/canvas/**',
       './node_modules/@napi-rs/canvas-linux-x64-gnu/**',
       './node_modules/@napi-rs/canvas-linux-x64-musl/**',
+      // koffi грузит .node по вычисляемому пути: без явного glob нативная
+      // библиотека не попадает в standalone, и распознавание падает в 503.
+      './node_modules/koffi/**',
+      './node_modules/@koromix/**',
     ],
-    // Standalone-сборка не выводит содержимое внешних пакетов по умолчанию:
-    // без этого файла маршрут /api/transcribe в образе не найдёт .so и GGUF.
+    // Ключ маршрута: то же самое, чтобы standalone точно захватил
+    // распознавание речи даже при изменении правила /api/**.
     '/api/transcribe': [
       './node_modules/transcribe-cpp/**',
       './node_modules/@transcribe-cpp/**',
       './node_modules/koffi/**',
+      './node_modules/@koromix/**',
     ],
   },
   env: {
