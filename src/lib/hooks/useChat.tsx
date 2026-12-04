@@ -69,7 +69,7 @@ type ChatContext = {
     message: string,
     messageId?: string,
     rewrite?: boolean,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   /** Отправка с заранее подготовленными изображениями (черновик с iPhone). */
   sendMessageWithImages: (
     message: string,
@@ -283,7 +283,7 @@ export const chatContext = createContext<ChatContext>({
   clearImages: () => {},
   handleImagePaste: async () => false,
   rewrite: () => {},
-  sendMessage: async () => {},
+  sendMessage: async () => false,
   sendMessageWithImages: async () => false,
   setFileIds: () => {},
   setFiles: () => {},
@@ -905,7 +905,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     messageId,
     rewrite = false,
   ) => {
-    await dispatchMessage({
+    return dispatchMessage({
       message,
       messageId,
       images: imageDataUrls,

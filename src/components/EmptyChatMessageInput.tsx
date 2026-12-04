@@ -42,18 +42,23 @@ const EmptyChatMessageInput = () => {
     };
   }, []);
 
+  const submit = async () => {
+    // Текст очищается только после успешной отправки: при отказе
+    // распознавания черновик с вложениями должен остаться на месте.
+    const sent = await sendMessage(message);
+    if (sent) setMessage('');
+  };
+
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        sendMessage(message);
-        setMessage('');
+        void submit();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey) {
           e.preventDefault();
-          sendMessage(message);
-          setMessage('');
+          void submit();
         }
       }}
       className="w-full"

@@ -138,3 +138,37 @@ test('перегенерация сама не отправляет изобра
   // перегенерации сервер берёт расшифровку из сохранённого ответа.
   assert.equal('images' in body, false);
 });
+
+test('позиции не выходят за границы истории, пока ответ ещё не пришёл', async () => {
+  const { buildChatRequestBody } = await import(
+    '../src/lib/vision/chat-request.ts'
+  );
+
+  // Первое сообщение с картинкой ответа ещё не имеет: в истории только его
+  // вопрос, значит позиция 0 в границах. Если бы позиция считалась по форме
+  // ответа, сервер отклонил бы запрос как выход за границы.
+  const body = buildChatRequestBody({
+    ...base,
+    history: [['human', 'что на скриншоте?']],
+    shapes: [{ hasResponseText: false, hasImages: true }],
+  });
+
+  assert.deepEqual(body.historyImageContext, [0]);
+});
+
+test('позиция отбрасывается, если истории ещё нет вовсе', async () => {
+  const { buildChatRequestBody } = await import(
+    '../src/lib/vision/chat-request.ts'
+  );
+
+  // Перегенерация без истории: позиций быть не может, а не «0 за границей».
+  const body = buildChatRequestBody({
+    ...base,
+    history: [],
+    shapes: [{ hasResponseText: false, hasImages: true }],
+    rewrite: true,
+    rewriteIndex: 0,
+  });
+
+  assert.deepEqual(body.historyImageContext, []);
+});

@@ -97,3 +97,23 @@ test('уже сжатое изображение сохраняет свой т�
   assert.equal(encodeImage({ type: 'image/png', hasAlpha: false }), 'image/jpeg');
   assert.equal(encodeImage({ type: 'image/jpeg', hasAlpha: false }), 'image/jpeg');
 });
+
+test('размер data-URL считается без заголовка и с учётом добивки', async () => {
+  const { dataUrlBytes } = await import('../src/lib/vision/client.ts');
+
+  // 3 байта → 4 символа base64 без добивки.
+  assert.equal(dataUrlBytes('data:image/png;base64,AAAA'), 3);
+  // 2 байта → «AAA=».
+  assert.equal(dataUrlBytes('data:image/jpeg;base64,AAA='), 2);
+  // 1 байт → «AA==».
+  assert.equal(dataUrlBytes('data:image/jpeg;base64,AA=='), 1);
+  // Пустой payload не даёт отрицательного размера.
+  assert.equal(dataUrlBytes('data:image/png;base64,'), 0);
+});
+
+test('порог клиента совпадает с серверным лимитом изображения', async () => {
+  const { MAX_IMAGE_BYTES } = await import('../src/lib/vision/limits.ts');
+
+  // Клиент не должен отправлять то, что сервер заведомо отклонит.
+  assert.equal(MAX_IMAGE_BYTES, 2 * 1024 * 1024);
+});

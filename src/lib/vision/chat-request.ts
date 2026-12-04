@@ -78,6 +78,13 @@ export const buildChatRequestBody = ({
       ? shapes.slice(0, Math.max(0, rewriteIndex))
       : shapes;
 
+  // Ответы, ещё не попавшие в историю (последняя реплика в процессе), не
+  // должны давать позиций за её пределами: сервер справедливо отклонит их
+  // как выход за границы истории.
+  const imagePositions = imageTurnPositions(relevantShapes).filter(
+    (position) => position < history.length,
+  );
+
   const body: ChatRequestBody = {
     content: message,
     message: { messageId, chatId, content: message },
@@ -86,7 +93,7 @@ export const buildChatRequestBody = ({
     sources,
     optimizationMode,
     history: rewrite ? history.slice(0, cut) : history,
-    historyImageContext: imageTurnPositions(relevantShapes),
+    historyImageContext: imagePositions,
     chatModel,
     embeddingModel,
     systemInstructions,

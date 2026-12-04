@@ -9,7 +9,12 @@
  * уходит в теле запроса как data-URL. Так на сервер попадает только то, что
  * действительно нужно vision-модели.
  */
-import { CLIENT_JPEG_QUALITY, CLIENT_MAX_IMAGE_EDGE, MAX_IMAGES } from './limits';
+import {
+  CLIENT_JPEG_QUALITY,
+  CLIENT_MAX_IMAGE_EDGE,
+  MAX_IMAGE_BYTES,
+  MAX_IMAGES,
+} from './limits';
 
 export type PickedFile = { name: string; type: string };
 
@@ -109,10 +114,19 @@ export const downscaleBrowserImage = async (
       hasAlpha: file.type === 'image/png' && hasAlphaPixels(context, width, height),
     });
 
-    return {
-      dataUrl: canvas.toDataURL(mime, JPEG_QUALITY),
-      mime,
-    };
+    const dataUrl = canvas.toDataURL(mime, JPEG_QUALITY);
+
+    // PNG с прозрачностью после уменьшения всё ещё может не влезть в лимит
+    // одного изображения на сервере. Тогда отправляем JPEG: чёрный фон
+    // некрасив, но отказ сервера хуже, а прозрачность в скриншоте редка.
+    if (mime === 'image/png' && dataUrlBytes(dataUrl) > MAX_IMAGE_BYTES) {
+      return {
+        dataUrl: canvas.toDataURL('image/jpeg', JPEG_QUALITY),
+        mime: 'image/jpeg',
+      };
+    }
+
+    return { dataUrl, mime };
   } finally {
     bitmap.close?.();
   }
@@ -131,4 +145,15 @@ const hasAlphaPixels = (
   }
 
   return false;
+};
+
+/** Сколько байт займёт base64-строка data-URL. */
+export const dataUrlBytes = (dataUrl: string): number => {
+  const comma = dataUrl.indexOf(',');
+  const payload = comma === -1 ? dataUrl : dataUrl.slice(comma + 1);
+
+  // Три байта base64 на четыре символа, минус добивка.
+  const padding = payload.endsWith('==') ? 2 : payload.endsWith('=') ? 1 : 0;
+
+  return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
 };

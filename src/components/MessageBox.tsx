@@ -107,7 +107,13 @@ const MessageBox = ({
     <div className="space-y-6">
       <div className={'w-full pt-8 break-words'}>
         <h2 className="text-black dark:text-white font-medium text-3xl lg:w-9/12">
-          {section.message.query}
+          {/* Вопрос из одного скриншота не имеет текста: пустой заголовок
+              выглядел бы поломкой, а расшифровка идёт ниже отдельным шагом. */}
+          {section.message.query || (
+            <span className="italic text-black/50 dark:text-white/50">
+              Вопрос по скриншоту
+            </span>
+          )}
         </h2>
       </div>
 

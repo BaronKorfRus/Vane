@@ -50,19 +50,25 @@ const MessageInput = () => {
     };
   }, []);
 
+  const submit = async () => {
+    if (loading) return;
+
+    // Текст очищается только после успешной отправки: при отказе
+    // распознавания черновик с вложениями должен остаться на месте.
+    const sent = await sendMessage(message);
+    if (sent) setMessage('');
+  };
+
   return (
     <form
       onSubmit={(e) => {
-        if (loading) return;
         e.preventDefault();
-        sendMessage(message);
-        setMessage('');
+        void submit();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Enter' && !e.shiftKey && !loading) {
           e.preventDefault();
-          sendMessage(message);
-          setMessage('');
+          void submit();
         }
       }}
       className={cn(

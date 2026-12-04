@@ -6,6 +6,7 @@ import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
 import { readJsonBody } from '@/lib/vision/request';
 import { prepareVisionContext } from '@/lib/vision/prepare';
+import { parseHistoryImageContext } from '@/lib/vision/context';
 import { isVisionError, visionErrorResponse } from '@/lib/vision/respond';
 
 interface ChatRequestBody {
@@ -19,6 +20,14 @@ interface ChatRequestBody {
   systemInstructions?: string;
   /** base64 data-URL PNG/JPEG, не больше трёх. */
   images?: string[];
+  /**
+   * Позиции пользовательских реплик в `history`, к которым прикреплялись
+   * изображения. Их ответы исключаются из истории поиска, чтобы расшифровка
+   * не уходила в веб через пересказ.
+   */
+  historyImageContext?: number[];
+  /** Внешний API не сохраняет ответы, поэтому сохранённого контекста нет. */
+  reuseSavedImageContext?: boolean;
 }
 
 export const POST = async (req: Request) => {
@@ -38,6 +47,17 @@ export const POST = async (req: Request) => {
 
     const registry = new ModelRegistry();
 
+    // До поиска и до открытия потока: ошибка распознавания возвращается
+    // обычным JSON, поэтому запрос без изображений видит прежнюю форму
+    // ответа, а запрос с ошибкой — статус из спецификации. Реестр моделей
+    // читается только после проверки изображений: иначе невалидный скриншот
+    // отвечал бы 500 из-за конфигурации моделей вместо 400.
+    const imageContext = await prepareVisionContext({
+      images: body.images,
+      registry: async () => registry,
+      signal: req.signal,
+    });
+
     const [llm, embeddings] = await Promise.all([
       registry.loadChatModel(body.chatModel.providerId, body.chatModel.key),
       registry.loadEmbeddingModel(
@@ -46,20 +66,18 @@ export const POST = async (req: Request) => {
       ),
     ]);
 
-    // До поиска и до открытия потока: ошибка распознавания возвращается
-    // обычным JSON, поэтому запрос без изображений видит прежнюю форму
-    // ответа, а запрос с ошибкой — статус из спецификации.
-    const imageContext = await prepareVisionContext({
-      images: body.images,
-      registry,
-      signal: req.signal,
-    });
-
     const history: ChatTurnMessage[] = body.history.map((msg) => {
       return msg[0] === 'human'
         ? { role: 'user', content: msg[1] }
         : { role: 'assistant', content: msg[1] };
     });
+
+    // Та же проверка позиций, что в /api/chat: неверная позиция — это 400 до
+    // поиска и до провайдера, а не 500 внутри потока.
+    const historyImageContext = parseHistoryImageContext(
+      body.historyImageContext,
+      body.history.map((msg) => [msg[0], msg[1]] as [string, string]),
+    );
 
     const session = SessionManager.createSession();
 
@@ -79,6 +97,7 @@ export const POST = async (req: Request) => {
       chatId: crypto.randomUUID(),
       messageId: crypto.randomUUID(),
       imageContext,
+      historyImageContext,
     });
 
     if (!body.stream) {

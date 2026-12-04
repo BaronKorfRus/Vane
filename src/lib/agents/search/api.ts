@@ -4,7 +4,12 @@ import { classify } from './classifier';
 import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
-import { buildAttachmentBlock } from '@/lib/vision/context';
+import {
+  buildAttachmentBlock,
+  buildSearchHistory,
+  toChatTurnMessages,
+  type RawHistory,
+} from '@/lib/vision/context';
 
 /**
  * Поиск для внешнего API (`/api/search`).
@@ -12,11 +17,24 @@ import { buildAttachmentBlock } from '@/lib/vision/context';
  * Отличия от `SearchAgent`: ответ не сохраняется, расшифровка отдаётся
  * отдельным событием `imageContext` до событий поиска, а не блоком.
  * Текст расшифровки по-прежнему получает только модель ответа; в
- * классификатор и исследователь он не попадает.
+ * классификатор и исследователь он не попадает — включая пересказ из
+ * ответа на реплику с изображением.
  */
 class APISearchAgent {
   async searchAsync(session: SessionManager, input: SearchAgentInput) {
     const imageContext = input.imageContext ?? [];
+
+    // История для поиска: исходные реплики пользователя без ответов,
+    // подготовленных с расшифровками. Формат `history` не меняется, позиции
+    // приходят отдельным полем.
+    const rawHistory: RawHistory = input.chatHistory.map((message) => [
+      message.role === 'user' ? 'human' : 'assistant',
+      message.content,
+    ]);
+
+    const searchHistory = toChatTurnMessages(
+      buildSearchHistory(rawHistory, input.historyImageContext ?? []),
+    );
 
     // Расшифровка отправляется до поиска: клиент видит, что было
     // распознано, ещё до первого результата. Событие отдельное, поэтому
@@ -29,7 +47,7 @@ class APISearchAgent {
     }
 
     const classification = await classify({
-      chatHistory: input.chatHistory,
+      chatHistory: searchHistory,
       enabledSources: input.config.sources,
       query: input.followUp,
       llm: input.config.llm,
@@ -37,7 +55,7 @@ class APISearchAgent {
 
     const widgetPromise = WidgetExecutor.executeAll({
       classification,
-      chatHistory: input.chatHistory,
+      chatHistory: searchHistory,
       followUp: input.followUp,
       llm: input.config.llm,
     }).catch((err) => {
@@ -50,7 +68,7 @@ class APISearchAgent {
     if (!classification.classification.skipSearch) {
       const researcher = new Researcher();
       searchPromise = researcher.research(SessionManager.createSession(), {
-        chatHistory: input.chatHistory,
+        chatHistory: searchHistory,
         followUp: input.followUp,
         classification: classification,
         config: input.config,
@@ -107,7 +125,9 @@ class APISearchAgent {
           role: 'system',
           content: promptWithAttachments,
         },
-        ...input.chatHistory,
+        // Та же история, что у классификатора: пересказ скриншота не нужен,
+        // расшифровка уже пришла блоком вложения.
+        ...searchHistory,
         {
           role: 'user',
           content: input.followUp,

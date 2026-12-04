@@ -140,7 +140,8 @@ export const useImageAttachments = () => {
  * React-события вставки не приходят, если фокус не в поле ввода, а
  * пользователь ждёт, что `Ctrl+V` работает, пока открыт чат. Обработчик
  * пропускает вставку мимо, если она не про изображения.
- */export const useDocumentPaste = (
+ */
+export const useDocumentPaste = (
   onPaste: (event: ClipboardEvent) => void,
   enabled = true,
 ) => {

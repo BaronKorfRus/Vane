@@ -20,7 +20,11 @@ export const dynamic = 'force-dynamic';
 const messageSchema = z.object({
   messageId: z.string().min(1, 'Message ID is required'),
   chatId: z.string().min(1, 'Chat ID is required'),
-  content: z.string().min(1, 'Message content is required'),
+  /**
+   * Текст вопроса. Может быть пустым, если прикреплены изображения: тогда
+   * вопрос — это сам скриншот, а расшифровка приходит шагом распознавания.
+   */
+  content: z.string(),
 });
 
 const chatModelSchema: z.ZodType<ModelWithProvider> = z.object({
@@ -137,7 +141,12 @@ export const POST = async (req: Request) => {
     const body = parseBody.data as Body;
     const { message } = body;
 
-    if (message.content === '') {
+    // Сообщение только с изображением — законный запрос: текст со скриншота
+    // появится после распознавания. Пустой текст без картинок по-прежнему
+    // отклоняется.
+    const hasImages = Array.isArray(body.images) && body.images.length > 0;
+
+    if (message.content === '' && !hasImages) {
       return Response.json(
         {
           message: 'Please provide a message to process',
@@ -147,23 +156,6 @@ export const POST = async (req: Request) => {
     }
 
     const registry = new ModelRegistry();
-
-    const [llm, embedding] = await Promise.all([
-      registry.loadChatModel(body.chatModel.providerId, body.chatModel.key),
-      registry.loadEmbeddingModel(
-        body.embeddingModel.providerId,
-        body.embeddingModel.key,
-      ),
-    ]);
-
-    // Изображения проверяются и распознаются ДО открытия потока и до поиска:
-    // при ошибке клиент получает JSON со статусом из спецификации, а не
-    // оборванный SSE, и поиск по нераспознанному скриншоту не начинается.
-    const imageContext = await prepareVisionContext({
-      images: body.images,
-      registry,
-      signal: req.signal,
-    });
 
     const history: ChatTurnMessage[] = body.history.map((msg) => {
       if (msg[0] === 'human') {
@@ -181,11 +173,31 @@ export const POST = async (req: Request) => {
 
     // Позиции реплик с изображениями проверяются здесь, а не в агенте:
     // агент запускается уже после открытия потока, и ошибка стала бы 500
-    // внутри SSE вместо 400 до поиска.
+    // внутри SSE вместо 400 до поиска. Проверка идёт до реестра моделей,
+    // поэтому неверная позиция — это 400, а не 500 из-за конфигурации.
     const historyImageContext = parseHistoryImageContext(
       body.historyImageContext,
       body.history.map((msg) => [msg[0], msg[1]] as [string, string]),
     );
+
+    // Изображения проверяются и распознаются ДО открытия потока и до поиска:
+    // при ошибке клиент получает JSON со статусом из спецификации, а не
+    // оборванный SSE, и поиск по нераспознанному скриншоту не начинается.
+    // Реестр моделей читается только после проверки изображений, поэтому
+    // невалидный скриншот отвечает 400, а не 500 из-за конфигурации моделей.
+    const imageContext = await prepareVisionContext({
+      images: body.images,
+      registry: async () => registry,
+      signal: req.signal,
+    });
+
+    const [llm, embedding] = await Promise.all([
+      registry.loadChatModel(body.chatModel.providerId, body.chatModel.key),
+      registry.loadEmbeddingModel(
+        body.embeddingModel.providerId,
+        body.embeddingModel.key,
+      ),
+    ]);
 
     const agent = new SearchAgent();
     const session = SessionManager.createSession();
@@ -270,7 +282,9 @@ export const POST = async (req: Request) => {
       id: body.message.chatId,
       sources: body.sources as SearchSources[],
       fileIds: body.files,
-      query: body.message.content,
+      // Вопрос из одного скриншота не имеет текста: заголовок чата не должен
+      // оказаться пустым в списке.
+      query: body.message.content || 'Скриншот',
     });
 
     req.signal.addEventListener('abort', () => {

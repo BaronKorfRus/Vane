@@ -99,6 +99,8 @@ COPY scripts/scrape-check.mjs ./scrape-check.mjs
 COPY scripts/searx-check.mjs ./searx-check.mjs
 # Проверка входного импорта: одноразовая отдача, лимиты, отказы.
 COPY scripts/intake-check.mjs ./intake-check.mjs
+# Проверка приёма изображений: отказ до провайдера, лимиты, статусы.
+COPY scripts/vision-check.mjs ./vision-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 

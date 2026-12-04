@@ -20,10 +20,22 @@ import { resolveVisionModel } from './model';
 
 type RegistryLike = Parameters<typeof resolveVisionModel>[0];
 
+/**
+ * Реестр моделей можно передать сразу или лениво.
+ *
+ * Ленивый вариант нужен маршрутам: они читают реестр только после того, как
+ * изображения прошли проверку, поэтому заведомо отклонённый запрос не трогает
+ * провайдеров и отвечает 400, а не 500 из-за конфигурации моделей.
+ */
+type RegistrySource =
+  | RegistryLike
+  | null
+  | (() => Promise<RegistryLike | null>);
+
 export type PrepareVisionInput = {
   /** Сырое поле `images` из тела запроса. */
   images: unknown;
-  registry: RegistryLike | null;
+  registry: RegistrySource;
   signal: AbortSignal;
   timeoutMs?: number;
   /** Подмена для проверок: настоящий провайдер не вызывается. */
@@ -48,14 +60,16 @@ export const prepareVisionContext = async ({
 
   if (parsed.length === 0) return [];
 
-  if (!registry) {
+  const source = typeof registry === 'function' ? await registry() : registry;
+
+  if (!source) {
     throw new VisionError(
       'not_configured',
       'Vision model is not configured: no model registry',
     );
   }
 
-  const llm = await resolveVisionModel(registry);
+  const llm = await resolveVisionModel(source);
 
   // Провайдер не вызываетcя без модели: 503 вместо оплаченного запроса,
   // который всё равно не сможет распознать изображение.
