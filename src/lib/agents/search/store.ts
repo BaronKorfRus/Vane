@@ -30,7 +30,7 @@ export type MessageStore = {
   /** Прочитать блоки, сохранённые прошлым ответом, до их замены. */
   readBlocks(chatId: string, messageId: string): Promise<Block[]>;
   /**
-   * Расшифровки всех предыдущих ходов чата, включая `upToMessageId`.
+   * Расшифровки прошлых ходов чата — строго до `upToMessageId`.
    *
    * Нужны только модели ответа на уточняющий вопрос: текст со скриншота уже
    * сохранён в шагах прошлых ответов, второго vision-вызова нет, а в поиск
@@ -125,6 +125,11 @@ export const createDbMessageStore = async (): Promise<MessageStore> => {
       const transcripts: string[] = [];
 
       for (const row of rows) {
+        // Уточняющий вопрос ссылается на прошлые ходы, но не на свой же
+        // ответ: его блоки ещё не сохранены, а при повторной генерации они
+        // читаются отдельно. Иначе расшифровка попала бы в вложение дважды.
+        if (upToMessageId && row.messageId === upToMessageId) break;
+
         for (const block of (row.responseBlocks ?? []) as Block[]) {
           if (block.type !== 'research') continue;
 
@@ -134,10 +139,6 @@ export const createDbMessageStore = async (): Promise<MessageStore> => {
             }
           }
         }
-
-        // Уточняющий вопрос ссылается на прошлые ходы, но не на свой же
-        // (ещё не сохранённый) ответ.
-        if (upToMessageId && row.messageId === upToMessageId) break;
       }
 
       return transcripts;
