@@ -39,3 +39,16 @@ db.sqlite
 /searxng
 
 certificates
+
+# --- Локальное развёртывание (не публикуется) ------------------------------
+
+# Ключи, собранные из шаблона
+docker/searxng/settings.local.yml
+firecrawl.local.env
+
+# Резервные копии тома и базы, дампы, проверочные копии
+backups/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.bak

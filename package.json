@@ -8,6 +8,7 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint",
+    "test": "node --test tests/scraper-fallback.test.mjs",
     "format:write": "prettier . --write"
   },
   "dependencies": {

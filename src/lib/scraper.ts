@@ -1,6 +1,23 @@
 import { JSDOM } from 'jsdom';
 import { Readability } from '@mozilla/readability';
 import { Mutex } from 'async-mutex';
+import {
+  Budget,
+  decideFallback,
+  formatLogLine,
+  isPrivateUrl,
+  normalizeForCompare,
+  readConfig,
+  scrapeWithFirecrawl,
+  type LocalAttempt,
+} from './scraper-fallback';
+
+const config = readConfig();
+
+const budget = new Budget(config.budgetFile, {
+  dailyCredits: config.dailyCredits,
+  monthlyCredits: config.monthlyCredits,
+});
 
 class Scraper {
   private static browser: any | undefined;
@@ -9,6 +26,18 @@ class Scraper {
   private static idleTimeout: NodeJS.Timeout | undefined;
   private static browserMutex = new Mutex();
   private static userCount = 0;
+
+  /** Диагностика последней попытки — для scrape-check.js, на поведение не влияет. */
+  static lastAttempt:
+    | {
+        url: string;
+        localChars: number;
+        status: number;
+        reason: string | null;
+        firecrawlChars: number | null;
+        chosen: 'local' | 'firecrawl';
+      }
+    | undefined;
 
   private static async initBrowser() {
     await this.browserMutex.runExclusive(async () => {
@@ -46,12 +75,19 @@ class Scraper {
     }, this.IDLE_KILL_TIMEOUT);
   }
 
-  static async scrape(
-    url: string,
-  ): Promise<{ content: string; title: string }> {
+  /** Локальная попытка. Никогда не бросает: ошибка превращается во флаг threw. */
+  private static async attemptLocal(url: string): Promise<LocalAttempt> {
     await this.initBrowser();
 
-    if (!this.browser) throw new Error('Browser not initialized');
+    if (!this.browser) {
+      return {
+        rawText: '',
+        content: `# ${url}\n\nError scraping content.`,
+        title: 'Failed to scrape',
+        status: 0,
+        threw: true,
+      };
+    }
 
     const context = await this.browser.newContext({
       userAgent:
@@ -67,7 +103,7 @@ class Scraper {
     this.userCount++;
 
     try {
-      await page.goto(url, {
+      const response = await page.goto(url, {
         waitUntil: 'domcontentloaded',
         timeout: this.NAVIGATION_TIMEOUT,
       });
@@ -83,23 +119,30 @@ class Scraper {
         url,
       });
 
-      const content = new Readability(dom.window.document).parse();
+      const parsed = new Readability(dom.window.document).parse();
 
       const title = await page.title();
+      const rawText = parsed?.textContent?.trim() ?? '';
 
       return {
+        rawText,
         content: `
         # ${title ?? 'No title'} - ${url}
-        ${content?.textContent?.trim() ?? 'No content available'}
+        ${rawText || 'No content available'}
         `,
         title,
+        status: response?.status() ?? 0,
+        threw: false,
       };
     } catch (err) {
       console.log(`Error scraping ${url}:`, err);
 
       return {
-        title: 'Failed to scrape',
+        rawText: '',
         content: `# ${url}\n\nError scraping content.`,
+        title: 'Failed to scrape',
+        status: 0,
+        threw: true,
       };
     } finally {
       this.userCount--;
@@ -109,6 +152,150 @@ class Scraper {
       if (this.userCount === 0) {
         this.scheduleIdleKill();
       }
+    }
+  }
+
+  /** Обёртка Firecrawl-результата в тот же формат, что отдаёт локальная попытка. */
+  private static wrapFirecrawl(
+    url: string,
+    title: string,
+    markdown: string,
+  ): { content: string; title: string } {
+    return {
+      content: `
+        # ${title} - ${url}
+        ${markdown}
+        `,
+      title,
+    };
+  }
+
+  static async scrape(
+    url: string,
+  ): Promise<{ content: string; title: string }> {
+    const local = await this.attemptLocal(url);
+    const localResult = { content: local.content, title: local.title };
+    const decision = decideFallback(local, {
+      minChars: config.minLocalChars,
+    });
+
+    const note = (
+      fields: Omit<Parameters<typeof formatLogLine>[0], 'url'>,
+    ): void => {
+      console.log(formatLogLine({ ...fields, url }));
+    };
+
+    const record = (chosen: 'local' | 'firecrawl', fcChars: number | null) => {
+      this.lastAttempt = {
+        url,
+        localChars: local.rawText.length,
+        status: local.status,
+        reason: decision.reason,
+        firecrawlChars: fcChars,
+        chosen,
+      };
+    };
+
+    // Локально всё хорошо — платный API не трогаем.
+    if (!decision.run) {
+      record('local', null);
+      return localResult;
+    }
+
+    if (!config.enabled) {
+      note({ reason: decision.reason ?? undefined, outcome: 'skipped', detail: 'disabled' });
+      record('local', null);
+      return localResult;
+    }
+
+    if (!config.apiKey) {
+      note({ reason: decision.reason ?? undefined, outcome: 'skipped', detail: 'no-key' });
+      record('local', null);
+      return localResult;
+    }
+
+    // Приватные адреса наружу не отдаём никогда.
+    if (isPrivateUrl(url)) {
+      note({ reason: decision.reason ?? undefined, outcome: 'skipped', detail: 'private' });
+      record('local', null);
+      return localResult;
+    }
+
+    const verdict = await budget.check();
+    if (verdict !== 'ok') {
+      note({ reason: decision.reason ?? undefined, outcome: 'skipped', budget: verdict });
+      record('local', null);
+      return localResult;
+    }
+
+    const startedAt = Date.now();
+    let failureDetail: string | undefined;
+
+    try {
+      const scraped = await scrapeWithFirecrawl(url, {
+        apiKey: config.apiKey,
+        timeoutMs: config.timeoutMs,
+        onFailure: (reason) => {
+          failureDetail = reason;
+        },
+      });
+
+      if (!scraped) {
+        note({
+          reason: decision.reason ?? undefined,
+          ms: Date.now() - startedAt,
+          outcome: 'error',
+          detail: failureDetail ?? 'no-result',
+        });
+        record('local', null);
+        return localResult;
+      }
+
+      await budget.charge(scraped.credits);
+
+      // Сравниваем нормализованные длины: markdown против plain text.
+      const localLen = normalizeForCompare(local.rawText).length;
+      const firecrawlLen = normalizeForCompare(scraped.markdown).length;
+
+      if (firecrawlLen > localLen) {
+        note({
+          reason: decision.reason ?? undefined,
+          credits: scraped.credits,
+          ms: Date.now() - startedAt,
+          outcome: 'ok',
+        });
+        record('firecrawl', firecrawlLen);
+        return this.wrapFirecrawl(url, scraped.title, scraped.markdown);
+      }
+
+      note({
+        reason: decision.reason ?? undefined,
+        credits: scraped.credits,
+        ms: Date.now() - startedAt,
+        outcome: 'used-local',
+      });
+      record('local', firecrawlLen);
+      return localResult;
+    } catch (err) {
+      // Квота исчерпана — выключаем фоллбек до конца периода.
+      if ((err as { kind?: string }).kind === 'quota') {
+        await budget.trip('402');
+        note({
+          reason: decision.reason ?? undefined,
+          ms: Date.now() - startedAt,
+          outcome: 'error',
+          detail: 'quota',
+        });
+      } else {
+        note({
+          reason: decision.reason ?? undefined,
+          ms: Date.now() - startedAt,
+          outcome: 'error',
+          detail: 'exception',
+        });
+      }
+      record('local', null);
+      return localResult;
     }
   }
 }

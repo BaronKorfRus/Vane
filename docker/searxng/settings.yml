@@ -1,0 +1,139 @@
+# Шаблон SearXNG для Vane (локальный инстанс).
+#
+# Это ШАБЛОН: api_key у braveapi намеренно пустой. Рабочий файл с ключом
+# собирает run.ps1 в docker/searxng/settings.local.yml — он в .gitignore
+# и в публичный репозиторий не попадает.
+#
+# Зачем свой конфиг, а не тот, что в образе:
+#  1) включены движки, которые реально отвечают с этой сети (bing, seznam, mojeek),
+#     а в образе они выключены;
+#  2) выключены движки, которые отдают CAPTCHA / 429 / 403 (google, brave, ddg,
+#     startpage, aol, karmasearch) — они не дают результатов, но съедают время
+#     на таймауты;
+#  3) limiter выключен: SearXNG ругался «X-Forwarded-For nor X-Real-IP header is
+#     set!» и душил запросы от самого Vane (он ходит с localhost внутри контейнера).
+#
+# Проверка после правки:
+#   docker exec vane node /home/vane/searx-check.js
+
+use_default_settings: true
+
+general:
+  instance_name: 'vane-searxng'
+  debug: false
+
+search:
+  safe_search: 0
+  autocomplete: 'seznam'
+  default_lang: 'auto'
+  formats:
+    - html
+    - json
+  max_page: 5
+
+server:
+  # стабильный ключ, чтобы сессии не слетали при пересоздании контейнера.
+  # Это не секрет доступа: значение то же, что в апстримном шаблоне.
+  secret_key: 'a2fb23f1b02e6ee83875b09826990de0f6bd908b6638e8c10277d415f6ab852b'
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  method: 'GET'
+
+outgoing:
+  request_timeout: 8.0
+  max_request_timeout: 20.0
+  pool_connections: 100
+  pool_maxsize: 20
+
+engines:
+  # --- работает с этого канала (проверено вручную) ---
+  - name: bing
+    disabled: false
+  - name: seznam
+    disabled: false
+  - name: mojeek
+    disabled: false
+
+  # --- справочные, отвечают через API ---
+  - name: wikipedia
+    disabled: false
+  - name: wikidata
+    disabled: false
+
+  # --- Brave Search API (платный; ключ берётся из settings.local.yml).
+  #     Движок в образе помечен inactive: true, поэтому объявляется целиком.
+  #     Официальный API: api.search.brave.com/res/v1/web/search, ~$5 / 1000 запросов.
+  #     Результаты помечаются engine: braveapi — по этому признаку видно, что
+  #     движок реально работает.
+  - name: braveapi
+    engine: braveapi
+    api_key: ''
+    results_per_page: 20
+    # В образе движок помечен inactive: true. Мерж идёт через update_dict,
+    # поэтому без явного inactive: false он остаётся неактивным и молча
+    # выкидывается — тогда &engines=braveapi отдаёт дефолтные движки.
+    inactive: false
+    disabled: false
+
+  # --- отдают CAPTCHA / 429 / 403 ---
+  - name: google
+    disabled: true
+  - name: google images
+    disabled: true
+  - name: google news
+    disabled: true
+  - name: google videos
+    disabled: true
+  - name: google scholar
+    disabled: true
+  - name: brave
+    disabled: true
+  - name: brave.images
+    disabled: true
+  - name: brave.news
+    disabled: true
+  - name: brave.videos
+    disabled: true
+  - name: duckduckgo
+    disabled: true
+  - name: duckduckgo images
+    disabled: true
+  - name: duckduckgo news
+    disabled: true
+  - name: duckduckgo videos
+    disabled: true
+  - name: startpage
+    disabled: true
+  - name: startpage images
+    disabled: true
+  - name: startpage news
+    disabled: true
+  - name: aol
+    disabled: true
+  - name: aol images
+    disabled: true
+  - name: aol videos
+    disabled: true
+  - name: karmasearch
+    disabled: true
+  - name: karmasearch images
+    disabled: true
+  - name: karmasearch news
+    disabled: true
+  - name: karmasearch videos
+    disabled: true
+  - name: qwant images
+    disabled: true
+  - name: qwant news
+    disabled: true
+  - name: qwant videos
+    disabled: true
+  - name: yahoo news
+    disabled: true
+  - name: bing news
+    disabled: false
+  - name: bing images
+    disabled: false
+  - name: bing videos
+    disabled: false

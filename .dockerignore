@@ -1,1 +1,10 @@
 **/node_modules
+
+# Сборочный контекст не должен содержать локальные данные и секреты
+.git
+backups
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+firecrawl.local.env
+docker/searxng/settings.local.yml
