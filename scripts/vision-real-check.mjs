@@ -12,15 +12,12 @@
  *   node /home/vane/vision-real-check.mjs            # адрес по имени контейнера
  *   node /home/vane/vision-real-check.mjs http://…   # явный адрес
  */
-import fs from 'node:fs';
 import os from 'node:os';
 import zlib from 'node:zlib';
 
 const BASE = (
   process.argv[2] ?? `http://${os.hostname()}:3000`
 ).replace(/\/$/, '');
-
-const CONFIG = process.env.CONFIG_PATH || '/home/vane/data/config.json';
 
 let failures = 0;
 
@@ -105,10 +102,21 @@ const makePng = ({ width, height, pattern }) => {
   ]);
 };
 
-/** Провайдер и модели из конфигурации приложения; ключи не печатаются. */
-const readModels = () => {
-  const config = JSON.parse(fs.readFileSync(CONFIG, 'utf8'));
-  const providers = config.modelProviders ?? [];
+/**
+ * Провайдер и модели из самого приложения, а не из файла конфигурации:
+ * часть провайдеров (Transformers) объявляет модели по умолчанию в коде, в
+ * конфигурации их нет. `/api/providers` уже резолвит полный список. Ключи
+ * доступа не печатаются и не читаются.
+ */
+const readModels = async () => {
+  const res = await fetch(`${BASE}/api/providers`);
+
+  if (!res.ok) {
+    throw new Error(`/api/providers → ${res.status}`);
+  }
+
+  const body = await res.json();
+  const providers = body.providers ?? [];
 
   const chat = providers.find((p) => (p.chatModels ?? []).length > 0);
   const embedding = providers.find((p) => (p.embeddingModels ?? []).length > 0);
@@ -125,10 +133,16 @@ const readModels = () => {
   };
 };
 
-const models = readModels();
+const models = await readModels();
 
 if (!models.chatModel || !models.embeddingModel) {
-  console.log('SKIP  в конфигурации нет чат- или embedding-модели');
+  console.log(
+    'SKIP  приложение не отдаёт чат- или embedding-модель:',
+    JSON.stringify({
+      chat: Boolean(models.chatModel),
+      embedding: Boolean(models.embeddingModel),
+    }),
+  );
   process.exit(0);
 }
 

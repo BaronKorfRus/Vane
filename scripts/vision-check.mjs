@@ -147,10 +147,39 @@ for (const [name, images] of [
 const hugeBody = (body) =>
   JSON.stringify({ ...body, padding: 'x'.repeat(10 * 1024 * 1024) });
 
-/** Отправка потоком: Content-Length не выставляется, размер неизвестен. */
+/**
+ * Отправка потоком: Content-Length не выставляется, размер неизвестен.
+ *
+ * Обещание завершается один раз — и по концу ответа, и по обрыву соединения:
+ * сервер вправе ответить 413 и закрыть сокет, не дочитав тело, а нормально
+ * закрытый ответ может так и не прислать `end`. Проверке нужен только статус,
+ * тело — как получится.
+ */
 const postWithoutLength = (path, text) =>
   new Promise((resolve, reject) => {
     const url = new URL(`${BASE}${path}`);
+    let settled = false;
+    let status = 0;
+    const chunks = [];
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+
+      if (!status) {
+        reject(new Error('connection closed before a response'));
+        return;
+      }
+
+      let json = null;
+      try {
+        json = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch {
+        json = null;
+      }
+
+      resolve({ status, json });
+    };
 
     const req = http.request(
       {
@@ -158,6 +187,10 @@ const postWithoutLength = (path, text) =>
         port: url.port,
         path: url.pathname,
         method: 'POST',
+        // Новое соединение на каждый запрос: сервер обрывает сокет, не
+        // дочитав слишком большое тело, и общий пул отдал бы мёртвый сокет
+        // следующей проверке — она упала бы «до ответа» без всякой причины.
+        agent: false,
         headers: {
           'content-type': 'application/json',
           // Только chunked: без длины сервер узнаёт размер при чтении. Если
@@ -167,29 +200,31 @@ const postWithoutLength = (path, text) =>
         },
       },
       (res) => {
-        const chunks = [];
+        status = res.statusCode ?? 0;
 
         res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => {
-          const body = Buffer.concat(chunks).toString('utf8');
-
-          let json;
-          try {
-            json = JSON.parse(body);
-          } catch {
-            json = null;
-          }
-
-          resolve({ status: res.statusCode, json });
-        });
+        res.on('end', finish);
+        res.on('close', finish);
+        res.on('aborted', finish);
+        res.on('error', finish);
       },
     );
 
-    // Сервер вправе ответить и закрыть соединение, не дочитав тело: это не
-    // ошибка проверки, а ожидаемое поведение. Ответ уже получен выше.
+    // Обрыв при записи тела после полученного ответа — ожидаемое поведение:
+    // сервер отказал, не дочитав. Статус уже есть, отдаём его.
     req.on('error', (err) => {
-      if (req.res && req.res.statusCode) return;
-      if (err.code === 'EPIPE' || err.code === 'ECONNRESET') return;
+      if (status) {
+        finish();
+        return;
+      }
+
+      if (err.code === 'EPIPE' || err.code === 'ECONNRESET') {
+        finish();
+        return;
+      }
+
+      if (settled) return;
+      settled = true;
       reject(err);
     });
 

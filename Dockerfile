@@ -109,6 +109,9 @@ COPY scripts/intake-check.mjs ./intake-check.mjs
 COPY scripts/vision-check.mjs ./vision-check.mjs
 # Проверка настоящего распознавания на синтетических картинках.
 COPY scripts/vision-real-check.mjs ./vision-real-check.mjs
+# Сквозной /api/chat со скриншотом и чтение расшифровки из истории (этот
+# маршрут нельзя импортировать в проверках на хосте: нативный SQLite).
+COPY scripts/chat-vision-check.mjs ./chat-vision-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
