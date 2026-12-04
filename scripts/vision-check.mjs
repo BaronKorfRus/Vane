@@ -138,14 +138,48 @@ for (const [name, images] of [
 }
 
 // 2. Тело сверх 9 МиБ отклоняется по факту, а не по Content-Length.
-try {
-  // Строка вместо массива: валидация полей не должна маскировать лимит.
-  const huge = JSON.stringify({
-    ...chatBody(undefined),
-    padding: 'x'.repeat(10 * 1024 * 1024),
+//
+//    Два случая: обычная строка (fetch сам ставит Content-Length, и размер
+//    виден сразу) и поток без Content-Length — там размер выясняется только
+//    при чтении. Второй случай важен: клиент вправе не сообщать длину, и
+//    проверка не должна на это полагаться.
+const hugeBody = (body) =>
+  JSON.stringify({ ...body, padding: 'x'.repeat(10 * 1024 * 1024) });
+
+/** Отправка потоком: Content-Length не выставляется, размер неизвестен. */
+const postWithoutLength = async (path, text) => {
+  const chunk = new TextEncoder().encode(text);
+
+  const stream = new ReadableStream({
+    start(controller) {
+      // Кусок больше лимита: сервер обязан оборвать чтение сам.
+      controller.enqueue(chunk);
+      controller.close();
+    },
   });
 
-  const { res, json } = await postChat(huge);
+  const res = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: stream,
+    // Требует Node: иначе undici добавит Content-Length для потока.
+    duplex: 'half',
+  });
+
+  const body = await res.text();
+  let json;
+
+  try {
+    json = JSON.parse(body);
+  } catch {
+    json = null;
+  }
+
+  return { res, json };
+};
+
+try {
+  const { res, json } = await postChat(hugeBody(chatBody(undefined)));
   check(
     res.status === 413,
     'chat: тело 10 МиБ → 413',
@@ -156,15 +190,73 @@ try {
 }
 
 try {
-  const huge = JSON.stringify({
-    ...searchBody(undefined),
-    padding: 'x'.repeat(10 * 1024 * 1024),
-  });
-
-  const { res } = await postSearch(huge);
+  const { res } = await postSearch(hugeBody(searchBody(undefined)));
   check(res.status === 413, 'search: тело 10 МиБ → 413', `status ${res.status}`);
 } catch (err) {
   check(false, 'search: тело 10 МиБ', err.message);
+}
+
+try {
+  const { res, json } = await postWithoutLength(
+    '/api/chat',
+    hugeBody(chatBody(undefined)),
+  );
+  check(
+    res.status === 413,
+    'chat: тело 10 МиБ без Content-Length → 413',
+    `status ${res.status}, code ${json?.code ?? '—'}`,
+  );
+} catch (err) {
+  check(false, 'chat: тело 10 МиБ без Content-Length', err.message);
+}
+
+try {
+  const { res } = await postWithoutLength(
+    '/api/search',
+    hugeBody(searchBody(undefined)),
+  );
+  check(
+    res.status === 413,
+    'search: тело 10 МиБ без Content-Length → 413',
+    `status ${res.status}`,
+  );
+} catch (err) {
+  check(false, 'search: тело 10 МиБ без Content-Length', err.message);
+}
+
+// 2б. Изображение больше 2 МиБ после декодирования. Заявлять размер в base64
+//     бессмысленно: base64 длиннее исходника, поэтому проверяется именно
+//     декодированный размер.
+{
+  // Валидный PNG 1×1, дополненный безвредным хвостом до 2 МиБ + 1 КБ. Хвост
+  // после IEND не мешает чтению размеров, но делает файл большим.
+  const atLimit = Math.ceil((2 * 1024 * 1024) / 3) * 3;
+  const padded = Buffer.concat([
+    Buffer.from(TINY_PNG, 'base64'),
+    Buffer.alloc(Math.max(0, atLimit - Buffer.from(TINY_PNG, 'base64').length), 0),
+  ]);
+
+  for (const [path, build] of [
+    ['/api/chat', chatBody],
+    ['/api/search', searchBody],
+  ]) {
+    try {
+      const { res, json } = await (
+        path === '/api/chat' ? postChat : postSearch
+      )(
+        build([
+          dataUrl('image/png', padded.toString('base64')),
+        ]),
+      );
+      check(
+        res.status === 413,
+        `${path.slice(5)}: изображение 2 МиБ после декодирования → 413`,
+        `status ${res.status}, code ${json?.code ?? '—'}`,
+      );
+    } catch (err) {
+      check(false, `${path.slice(5)}: большое изображение`, err.message);
+    }
+  }
 }
 
 // 3. Неверная позиция реплики с изображениями — 400 до поиска и до реестра
