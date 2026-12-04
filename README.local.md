@@ -127,9 +127,7 @@ firecrawl fallback url=... reason=http4xx ms=523 outcome=error detail=http403
 ## Проверки
 
 ```powershell
-# юнит-тесты фоллбека (без сети)
-node --test tests/scraper-fallback.test.mjs
-# или
+# все юнит-тесты (фоллбек, импорт с iPhone, доступ, сертификаты команды)
 yarn test
 
 # типы и сборка
@@ -139,6 +137,9 @@ yarn build
 docker exec vane node /home/vane/scrape-check.mjs
 docker exec vane node /home/vane/scrape-check.mjs https://example.com
 
+# импорт с iPhone: одноразовая отдача, лимиты, отказы
+docker exec vane node /home/vane/intake-check.mjs
+
 # SearXNG: число результатов и движки
 docker exec vane node /home/vane/searx-check.mjs "Что такое Keenetic"
 
@@ -146,10 +147,65 @@ docker exec vane node /home/vane/searx-check.mjs "Что такое Keenetic"
 docker exec vane cat /home/vane/data/firecrawl-usage.json
 ```
 
+## Импорт с iPhone и HTTPS
+
+Коротко: вложение из «Фото»/«Диктофона» попадает в одноразовый черновик
+`/drafts/<token>`, поиск сам не начинается. Подробности и порядок подключения
+`https://vane.home.arpa` — в [`deploy/nginx/README.md`](deploy/nginx/README.md).
+
+Что важно при разработке:
+
+| Файл | Что делает |
+|---|---|
+| `src/app/api/intake/route.ts` | Приём одного M4A или до трёх PNG/JPEG |
+| `src/app/api/intake/[token]/` | Одноразовая выдача черновика и файлов |
+| `src/app/drafts/[token]/` | Страница черновика: превью, вопрос, «Отправить» |
+| `src/lib/intake/` | Лимиты, распознавание типа, хранилище, доступ |
+| `src/lib/net/local-access.ts` | Приватные адреса и локальный доступ |
+| `src/lib/iphone/shortcut.ts` | Готовность подписанного `Vane.shortcut` |
+| `src/components/Settings/Sections/IPhone.tsx` | Раздел «Настройки → iPhone» |
+
+Переменные окружения контейнера:
+
+| Переменная | Назначение |
+|---|---|
+| `VANE_PUBLIC_ORIGIN` | `https://vane.home.arpa` — адрес для команды и черновика |
+| `VANE_SHORTCUT_DIR` | Каталог с подписанным `Vane.shortcut` |
+| `VANE_INTAKE_ORIGINS` | Дополнительные разрешённые origin (необязательно) |
+
+Без `VANE_PUBLIC_ORIGIN` раздел «iPhone» показывает инструкцию, а не кнопку:
+команда без адреса сервера бессмысленна.
+
+`run.ps1` передаёт эти три переменные из окружения хоста, если они заданы:
+
+```powershell
+$env:VANE_PUBLIC_ORIGIN = 'https://vane.home.arpa'
+.\run.ps1
+```
+
+### Доступ к импорту
+
+Импорт принимается только с доверенного LAN/VPN-адреса или из того же
+origin. Запросы с публичного адреса и cross-origin запросы веб-страниц
+отклоняются (`403`). Общего секрета нет: Shortcuts не умеет его хранить, а
+адрес Vane доступен только из локальной сети и VPN.
+
+`/api/debug/scrape` закрыт так же: он доступен только с приватного адреса
+или по loopback, и дополнительно закрыт на Nginx-хосте Vane (`404`).
+
+### Ограничения этапа 1
+
+- Изображения пока не распознаются: вложение видно в черновике, но в поиск
+  не уходит. Это этап 2.
+- Аудио сохраняется в черновике и в IndexedDB, расшифровки ещё нет — этап 3.
+- `Vane.shortcut` не лежит в репозитории: его подписывает Apple. Раздел
+  «iPhone» честно показывает, что файла нет, вместо неподписанного черновика.
+
 ## Что остаётся вне репозитория
 
 - `firecrawl.local.env`, `docker/searxng/settings.local.yml` — ключи;
 - том `vane-data` (SQLite, `config.json`, учёт кредитов) и `/home/vane/uploads`;
-- резервные копии (`backups/`), сертификаты и ключи TLS.
+- резервные копии (`backups/`), сертификаты и ключи TLS;
+- подписанный `Vane.shortcut` и `data/intake/` — привязаны к развёртыванию.
 
 Все эти пути перечислены в `.gitignore`.

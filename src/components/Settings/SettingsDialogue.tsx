@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Search,
   Sliders,
+  Smartphone,
   ToggleRight,
 } from 'lucide-react';
 import Preferences from './Sections/Preferences';
@@ -18,6 +19,7 @@ import Models from './Sections/Models/Section';
 import SearchSection from './Sections/Search';
 import Select from '@/components/ui/Select';
 import Personalization from './Sections/Personalization';
+import IPhone from './Sections/IPhone';
 
 const sections = [
   {
@@ -51,6 +53,14 @@ const sections = [
     icon: Search,
     component: SearchSection,
     dataAdd: 'search',
+  },
+  {
+    key: 'iphone',
+    name: 'iPhone',
+    description: 'Share screenshots and recordings from iOS into a draft.',
+    icon: Smartphone,
+    component: IPhone,
+    dataAdd: 'iphone',
   },
 ];
 

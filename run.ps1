@@ -114,7 +114,13 @@ if ($NoForce) {
 
 # --- Container --------------------------------------------------------------
 
+# Контейнера может ещё не быть (первый запуск) — это не ошибка. `docker rm -f`
+# пишет в stderr, поэтому при $ErrorActionPreference='Stop' вызов оборачивается
+# в собственный обработчик, иначе первый запуск падал бы на пустом месте.
+$oldErrorAction = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
 docker rm -f $Name 2>&1 | Out-Null
+$ErrorActionPreference = $oldErrorAction
 
 $runArgs = @(
     'run', '-d',
@@ -134,7 +140,10 @@ if ($UploadsVolume) {
     $runArgs += @('-v', "${UploadsVolume}:/home/vane/uploads")
 }
 
-foreach ($name in @(
+# Переменные цикла названы $key, а не $name: PowerShell не различает регистр,
+# и `$name` затирал бы параметр `$Name` (имя контейнера) — из-за этого итоговые
+# подсказки печатались с именем переменной окружения вместо имени контейнера.
+foreach ($key in @(
     'FIRECRAWL_API_KEY',
     'FIRECRAWL_FALLBACK',
     'FIRECRAWL_DAILY_CREDITS',
@@ -142,7 +151,20 @@ foreach ($name in @(
     'FIRECRAWL_MIN_LOCAL_CHARS',
     'FIRECRAWL_TIMEOUT_MS'
 )) {
-    if ($fc[$name]) { $runArgs += @('-e', "$name=$($fc[$name])") }
+    if ($fc[$key]) { $runArgs += @('-e', "$key=$($fc[$key])") }
+}
+
+# Импорт с iPhone: адрес Vane и каталог подписанной команды. Без
+# VANE_PUBLIC_ORIGIN раздел «Настройки → iPhone» показывает инструкцию, а не
+# кнопку: команда без адреса сервера бессмысленна. Значения берутся из
+# окружения хоста и в репозиторий не попадают.
+foreach ($key in @(
+    'VANE_PUBLIC_ORIGIN',
+    'VANE_SHORTCUT_DIR',
+    'VANE_INTAKE_ORIGINS'
+)) {
+    $value = [Environment]::GetEnvironmentVariable($key)
+    if ($value) { $runArgs += @('-e', "$key=$value") }
 }
 
 $runArgs += $Image

@@ -1,14 +1,22 @@
 import Scraper from '@/lib/scraper';
+import { isLocalClientRequest } from '@/lib/net/local-access';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * Диагностика чтения страниц. Только для локального инстанса:
- * endpoint не имеет авторизации и отдаёт кусок текста страницы.
+ * Диагностика чтения страниц.
+ *
+ * Маршрут не имеет авторизации и отдаёт кусок текста произвольной страницы,
+ * поэтому доступен только с доверенного локального адреса. За HTTPS-vhost
+ * Vane он закрыт: Nginx не публикует этот путь наружу.
  *
  * GET /api/debug/scrape?url=https://example.com
  */
 export const GET = async (req: Request) => {
+  if (!isLocalClientRequest(req)) {
+    return Response.json({ message: 'Not found' }, { status: 404 });
+  }
+
   const url = new URL(req.url).searchParams.get('url');
 
   if (!url) {

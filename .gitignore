@@ -52,3 +52,12 @@ backups/
 *.sqlite-wal
 *.sqlite-shm
 *.bak
+
+# Подписанный файл команды и рабочие каталоги импорта: привязаны к развёртыванию
+*.shortcut
+data/intake/
+data/shortcuts/
+Vane.shortcut
+
+# Сгенерированные конфиги стенда (собираются run-stand.ps1 из исходных)
+deploy/nginx/stand/conf.d/

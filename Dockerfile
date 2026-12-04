@@ -97,6 +97,8 @@ RUN sed -i 's/\r$//' ./entrypoint.sh || true
 # в собранный /api/debug/scrape, а не импортирует модуль.
 COPY scripts/scrape-check.mjs ./scrape-check.mjs
 COPY scripts/searx-check.mjs ./searx-check.mjs
+# Проверка входного импорта: одноразовая отдача, лимиты, отказы.
+COPY scripts/intake-check.mjs ./intake-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 

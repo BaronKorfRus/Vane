@@ -8,7 +8,8 @@
     "build": "next build --webpack",
     "start": "next start",
     "lint": "next lint",
-    "test": "node --test tests/scraper-fallback.test.mjs",
+    "test": "node --experimental-strip-types --import ./tests/ts-resolve-register.mjs --test \"tests/**/*.test.mjs\"",
+    "test:scraper": "node --test tests/scraper-fallback.test.mjs",
     "format:write": "prettier . --write"
   },
   "dependencies": {

@@ -1,0 +1,53 @@
+# TLS-стенд: настоящий nginx:stable-alpine + настоящие конфиги и сертификаты.
+#
+# Отличие от боевого контура только в том, что upstream'ы — заглушки, а не
+# Vane и TeamHub frontend. Всё остальное берётся как есть:
+#   - server-блоки из frontend/nginx.win-https.conf проекта team-int-hub;
+#   - server-блок Vane из vane.home.arpa.conf;
+#   - сертификаты из %LOCALAPPDATA%\TeamHubTLS\server.
+#
+# Имена сервисов (`vane`, `frontend`) совпадают с боевыми: конфиги ссылаются
+# на них по DNS, поэтому стенд проверяет именно резолвинг имён и
+# проксирование, а не подставленный адрес.
+services:
+  vane:
+    image: node:24-alpine
+    container_name: vane-stand-upstream
+    environment:
+      - STUB_NAME=VANE
+    command: node /app/stub.mjs
+    volumes:
+      - ./stub.mjs:/app/stub.mjs:ro
+    networks:
+      - stand_net
+
+  frontend:
+    image: node:24-alpine
+    container_name: teamhub-stand-frontend
+    environment:
+      - STUB_NAME=TEAMHUB
+    command: node /app/stub.mjs
+    volumes:
+      - ./stub.mjs:/app/stub.mjs:ro
+    networks:
+      - stand_net
+
+  nginx:
+    image: nginx:stable-alpine
+    container_name: vane-stand-nginx
+    depends_on:
+      - vane
+      - frontend
+    ports:
+      - '${STAND_BIND:-127.0.0.1}:${STAND_PORT:-8443}:443'
+      - '${STAND_BIND:-127.0.0.1}:${STAND_PORT_HTTP:-8080}:80'
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./conf.d:/etc/nginx/conf.d:ro
+      - ${TEAMHUB_TLS_DIR:?Set TEAMHUB_TLS_DIR}/server:/etc/nginx/tls:ro
+    networks:
+      - stand_net
+
+networks:
+  stand_net:
+    name: vane-stand-net
