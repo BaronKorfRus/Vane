@@ -99,7 +99,8 @@ for (const [name, images] of [
   ['не base64', ['data:image/png;base64,@@@@']],
   ['четыре изображения', [1, 2, 3, 4].map(() => dataUrl('image/png', TINY_PNG))],
   ['не data-URL', ['https://example.com/a.png']],
-]) {  try {
+]) {
+  try {
     const { res, json } = await postChat(chatBody(images));
     check(
       res.status === 400,
