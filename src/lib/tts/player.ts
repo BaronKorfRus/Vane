@@ -12,7 +12,7 @@
  * Состояние живёт вне React (`useSyncExternalStore`), чтобы остановку можно
  * было вызвать откуда угодно: кнопка, смена чата, размонтирование.
  */
-import { useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
 import { speechParagraphs } from './text';
 
 export type SpeechPhase = 'idle' | 'loading' | 'playing';
@@ -280,11 +280,13 @@ export type SpeechController = SpeechSnapshot & {
 
 /** Состояние плеера для одного ответа. */
 export const useLocalSpeech = (key: string, markdown: string): SpeechController => {
-  const state = useSyncExternalStore(
-    subscribeSpeech,
-    getSpeechSnapshot,
-    getSpeechSnapshot,
-  );
+  const [state, setState] = useState<SpeechSnapshot>(getSpeechSnapshot);
+
+  useEffect(() => {
+    setState(getSpeechSnapshot());
+
+    return subscribeSpeech(() => setState(getSpeechSnapshot()));
+  }, []);
 
   const active = state.key === key;
 
