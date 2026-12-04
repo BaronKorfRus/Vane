@@ -29,6 +29,17 @@ export type MessageStore = {
   }): Promise<void>;
   /** Прочитать блоки, сохранённые прошлым ответом, до их замены. */
   readBlocks(chatId: string, messageId: string): Promise<Block[]>;
+  /**
+   * Расшифровки всех предыдущих ходов чата, включая `upToMessageId`.
+   *
+   * Нужны только модели ответа на уточняющий вопрос: текст со скриншота уже
+   * сохранён в шагах прошлых ответов, второго vision-вызова нет, а в поиск
+   * эти строки не идут.
+   */
+  readChatTranscripts(
+    chatId: string,
+    upToMessageId?: string,
+  ): Promise<string[]>;
   /** Сохранить готовый ответ. */
   finishAnswer(input: {
     chatId: string;
@@ -103,6 +114,33 @@ export const createDbMessageStore = async (): Promise<MessageStore> => {
       });
 
       return (row?.responseBlocks ?? []) as Block[];
+    },
+
+    readChatTranscripts: async (chatId, upToMessageId) => {
+      const rows = await db.query.messages.findMany({
+        where: eq(messages.chatId, chatId),
+        orderBy: messages.id,
+      });
+
+      const transcripts: string[] = [];
+
+      for (const row of rows) {
+        for (const block of (row.responseBlocks ?? []) as Block[]) {
+          if (block.type !== 'research') continue;
+
+          for (const step of block.data.subSteps) {
+            if (step.type === 'transcript' && step.text.trim().length > 0) {
+              transcripts.push(step.text);
+            }
+          }
+        }
+
+        // Уточняющий вопрос ссылается на прошлые ходы, но не на свой же
+        // (ещё не сохранённый) ответ.
+        if (upToMessageId && row.messageId === upToMessageId) break;
+      }
+
+      return transcripts;
     },
 
     finishAnswer: async ({ chatId, messageId, blocks }) => {
