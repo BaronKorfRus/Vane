@@ -245,8 +245,9 @@ const DraftPage = () => {
           </div>
           <p className="flex items-start gap-1 text-[11px] text-black/50 dark:text-white/50">
             <ImageIcon size={12} className="mt-[2px] shrink-0" />
-            Текст с изображений распознаёт внешняя vision-модель. Не отправляйте
-            чужие скриншоты и документы.
+            При отправке Vane передаст изображение внешней vision-модели и
+            сохранит распознанный текст в истории чата. Не отправляйте чужие
+            скриншоты и документы.
           </p>
         </div>
       )}
