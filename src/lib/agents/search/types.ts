@@ -1,8 +1,8 @@
 import z from 'zod';
-import BaseLLM from '../../models/base/llm';
-import BaseEmbedding from '@/lib/models/base/embedding';
-import SessionManager from '@/lib/session';
-import { ChatTurnMessage, Chunk } from '@/lib/types';
+import type BaseLLM from '../../models/base/llm';
+import type BaseEmbedding from '@/lib/models/base/embedding';
+import type SessionManager from '@/lib/session';
+import type { ChatTurnMessage, Chunk } from '@/lib/types';
 
 export type SearchSources = 'web' | 'discussions' | 'academic';
 
@@ -13,6 +13,11 @@ export type SearchAgentConfig = {
   embedding: BaseEmbedding<any>;
   mode: 'speed' | 'balanced' | 'quality';
   systemInstructions: string;
+  /**
+   * Не писать в базу. Нужно проверкам агента и внешним вызовам, где ответ не
+   * сохраняется. Маршруты приложения флаг не ставят.
+   */
+  skipPersistence?: boolean;
 };
 
 export type SearchAgentInput = {
@@ -21,6 +26,23 @@ export type SearchAgentInput = {
   config: SearchAgentConfig;
   chatId: string;
   messageId: string;
+  /**
+   * Расшифровки прикреплённых к текущему вопросу изображений (1..3).
+   * Передаются только модели ответа как данные вложения; в поиск не идут.
+   */
+  imageContext?: string[];
+  /**
+   * Позиции пользовательских реплик в `chatHistory`, к которым были
+   * прикреплены изображения. Ответы на них исключаются из истории, которую
+   * видят классификатор и исследователь: в них пересказ скриншота, а не
+   * слова пользователя.
+   */
+  historyImageContext?: number[];
+  /**
+   * Повторная генерация: взять расшифровки из сохранённого ответа вместо
+   * нового vision-вызова.
+   */
+  reuseSavedImageContext?: boolean;
 };
 
 export type WidgetInput = {

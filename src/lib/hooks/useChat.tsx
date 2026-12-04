@@ -18,6 +18,12 @@ import { MinimalProvider } from '../models/types';
 import { getAutoMediaSearch } from '../config/clientRegistry';
 import { applyPatch } from 'rfc6902';
 import { Widget } from '@/components/ChatWindow';
+import {
+  useImageAttachments,
+  type AttachedImage,
+} from '../vision/useImageAttachments';
+import { historyEntriesBefore, shapeOfBlocks } from '../vision/history';
+import { buildChatRequestBody } from '../vision/chat-request';
 
 export type Section = {
   message: Message;
@@ -46,6 +52,14 @@ type ChatContext = {
   chatModelProvider: ChatModelProvider;
   embeddingModelProvider: EmbeddingModelProvider;
   researchEnded: boolean;
+  /** Прикреплённые изображения текущего сообщения. */
+  images: AttachedImage[];
+  imagesLoading: boolean;
+  maxImages: number;
+  addImages: (files: globalThis.File[] | FileList) => Promise<AttachedImage[]>;
+  removeImage: (id: string) => void;
+  clearImages: () => void;
+  handleImagePaste: (event: ClipboardEvent | React.ClipboardEvent) => Promise<boolean>;
   setResearchEnded: (ended: boolean) => void;
   setOptimizationMode: (mode: string) => void;
   setSources: (sources: string[]) => void;
@@ -56,6 +70,11 @@ type ChatContext = {
     messageId?: string,
     rewrite?: boolean,
   ) => Promise<void>;
+  /** Отправка с заранее подготовленными изображениями (черновик с iPhone). */
+  sendMessageWithImages: (
+    message: string,
+    images: string[],
+  ) => Promise<boolean>;
   rewrite: (messageId: string) => void;
   setChatModelProvider: (provider: ChatModelProvider) => void;
   setEmbeddingModelProvider: (provider: EmbeddingModelProvider) => void;
@@ -256,8 +275,16 @@ export const chatContext = createContext<ChatContext>({
   chatModelProvider: { key: '', providerId: '' },
   embeddingModelProvider: { key: '', providerId: '' },
   researchEnded: false,
+  images: [],
+  imagesLoading: false,
+  maxImages: 3,
+  addImages: async () => [],
+  removeImage: () => {},
+  clearImages: () => {},
+  handleImagePaste: async () => false,
   rewrite: () => {},
   sendMessage: async () => {},
+  sendMessageWithImages: async () => false,
   setFileIds: () => {},
   setFiles: () => {},
   setSources: () => {},
@@ -310,6 +337,17 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
   const [isConfigReady, setIsConfigReady] = useState(false);
   const [hasError, setHasError] = useState(false);
   const [isReady, setIsReady] = useState(false);
+
+  const {
+    images,
+    dataUrls: imageDataUrls,
+    loading: imagesLoading,
+    addFiles: addImages,
+    removeImage,
+    clearImages,
+    handlePaste: handleImagePaste,
+    maxImages,
+  } = useImageAttachments();
 
   const messagesRef = useRef<Message[]>([]);
 
@@ -512,6 +550,18 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     messagesRef.current = messages;
   }, [messages]);
 
+  // Вставка изображения работает из любого места чата, а не только когда
+  // курсор в поле ввода: `Ctrl+V` после скриншота — обычный жест.
+  useEffect(() => {
+    const handler = (event: ClipboardEvent) => {
+      void handleImagePaste(event);
+    };
+
+    document.addEventListener('paste', handler);
+
+    return () => document.removeEventListener('paste', handler);
+  }, [handleImagePaste]);
+
   useEffect(() => {
     if (isMessagesLoaded && isConfigReady && newChatCreated) {
       setIsReady(true);
@@ -530,7 +580,13 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
     setMessages((prev) => prev.slice(0, index));
 
-    chatHistory.current = chatHistory.current.slice(0, index * 2);
+    // Отсекаем историю по фактическому числу записей до этого сообщения:
+    // сообщение без ответа занимает одну запись, а не две.
+    const shapes = messages.map((msg) => shapeOfBlocks(msg.responseBlocks));
+    chatHistory.current = chatHistory.current.slice(
+      0,
+      historyEntriesBefore(shapes, index),
+    );
 
     const messageToRewrite = messages[index];
     sendMessage(messageToRewrite.query, messageToRewrite.messageId, true);
@@ -711,12 +767,30 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     };
   };
 
-  const sendMessage: ChatContext['sendMessage'] = async (
+  /**
+   * Общая отправка вопроса: история, изображения, поток и обработка ошибок.
+   *
+   * Вынесено из `sendMessage`, потому что этим же путём идёт отправка из
+   * черновика с iPhone: изображения там подготовлены заранее, а не лежат в
+   * поле ввода, но дальше всё одинаково — один vision-путь и один разбор
+   * ответа.
+   */
+  const dispatchMessage = async ({
     message,
     messageId,
+    images: outgoingImages = [],
     rewrite = false,
-  ) => {
-    if (loading || !message) return;
+    clearAfterSend = true,
+  }: {
+    message: string;
+    messageId?: string;
+    images?: string[];
+    rewrite?: boolean;
+    clearAfterSend?: boolean;
+  }): Promise<boolean> => {
+    const hasImages = outgoingImages.length > 0;
+
+    if (loading || (!message && !hasImages)) return false;
     setLoading(true);
     setResearchEnded(false);
     setMessageAppeared(false);
@@ -742,39 +816,58 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
 
     const messageIndex = messages.findIndex((m) => m.messageId === messageId);
 
+    // Индексы вопросов с изображениями в уже отправленной истории; текущий
+    // вопрос считается отдельно — он уходит в `images`, а не в историю.
+    const shapes = messages.map((msg) => shapeOfBlocks(msg.responseBlocks));
+
+    const requestBody = buildChatRequestBody({
+      message,
+      messageId,
+      chatId: chatId!,
+      history: chatHistory.current,
+      shapes,
+      fileIds,
+      sources,
+      optimizationMode,
+      chatModel: {
+        key: chatModelProvider.key,
+        providerId: chatModelProvider.providerId,
+      },
+      embeddingModel: {
+        key: embeddingModelProvider.key,
+        providerId: embeddingModelProvider.providerId,
+      },
+      systemInstructions: localStorage.getItem('systemInstructions'),
+      images: outgoingImages,
+      rewrite,
+      rewriteIndex: messageIndex === -1 ? undefined : messageIndex,
+    });
+
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        content: message,
-        message: {
-          messageId: messageId,
-          chatId: chatId!,
-          content: message,
-        },
-        chatId: chatId!,
-        files: fileIds,
-        sources: sources,
-        optimizationMode: optimizationMode,
-        history: rewrite
-          ? chatHistory.current.slice(
-              0,
-              messageIndex === -1 ? undefined : messageIndex,
-            )
-          : chatHistory.current,
-        chatModel: {
-          key: chatModelProvider.key,
-          providerId: chatModelProvider.providerId,
-        },
-        embeddingModel: {
-          key: embeddingModelProvider.key,
-          providerId: embeddingModelProvider.providerId,
-        },
-        systemInstructions: localStorage.getItem('systemInstructions'),
-      }),
+      body: JSON.stringify(requestBody),
     });
+
+    // Ошибки изображений приходят до потока обычным HTTP-статусом: вложения
+    // и текст остаются, чтобы попытку можно было повторить.
+    if (!res.ok) {
+      const errorBody = await res.json().catch(() => ({}));
+      toast.error(
+        errorBody.message ||
+          `Не удалось отправить сообщение (${res.status}). Черновик сохранён.`,
+      );
+
+      setMessages((prev) => prev.filter((msg) => msg.messageId !== messageId));
+      setLoading(false);
+      return false;
+    }
+
+    // Изображения приняты сервером: очищаем после ответа, а не до, иначе
+    // при ошибке они бы исчезли вместе с черновиком.
+    if (hasImages && clearAfterSend) clearImages();
 
     if (!res.body) throw new Error('No response body');
 
@@ -803,6 +896,36 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         console.warn('Incomplete JSON, waiting for next chunk...');
       }
     }
+
+    return true;
+  };
+
+  const sendMessage: ChatContext['sendMessage'] = async (
+    message,
+    messageId,
+    rewrite = false,
+  ) => {
+    await dispatchMessage({
+      message,
+      messageId,
+      images: imageDataUrls,
+      rewrite,
+    });
+  };
+
+  /**
+   * Отправка из черновика с iPhone: изображения уже уменьшены страницей
+   * черновика, поэтому они не проходят через состояние поля ввода.
+   */
+  const sendMessageWithImages: ChatContext['sendMessageWithImages'] = async (
+    message,
+    imageDataUrlsToSend,
+  ) => {
+    return dispatchMessage({
+      message,
+      images: imageDataUrlsToSend,
+      clearAfterSend: false,
+    });
   };
 
   return (
@@ -828,12 +951,20 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         setOptimizationMode,
         rewrite,
         sendMessage,
+        sendMessageWithImages,
         setChatModelProvider,
         chatModelProvider,
         embeddingModelProvider,
         setEmbeddingModelProvider,
         researchEnded,
         setResearchEnded,
+        images,
+        imagesLoading,
+        maxImages,
+        addImages,
+        removeImage,
+        clearImages,
+        handleImagePaste,
       }}
     >
       {children}

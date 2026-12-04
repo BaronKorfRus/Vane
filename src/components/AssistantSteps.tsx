@@ -7,6 +7,7 @@ import {
   ChevronDown,
   ChevronUp,
   BookSearch,
+  ScanText,
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useEffect, useState } from 'react';
@@ -25,6 +26,8 @@ const getStepIcon = (step: ResearchBlockSubStep) => {
     return <FileText className="w-4 h-4" />;
   } else if (step.type === 'reading') {
     return <BookSearch className="w-4 h-4" />;
+  } else if (step.type === 'transcript') {
+    return <ScanText className="w-4 h-4" />;
   }
 
   return null;
@@ -47,6 +50,8 @@ const getStepTitle = (
     return 'Scanning your uploaded documents';
   } else if (step.type === 'upload_search_results') {
     return `Reading ${step.results.length} ${step.results.length === 1 ? 'document' : 'documents'}`;
+  } else if (step.type === 'transcript') {
+    return 'Recognized text from attached images';
   }
 
   return 'Processing';
@@ -210,6 +215,15 @@ const AssistantSteps = ({
                             })}
                           </div>
                         )}
+
+                      {step.type === 'transcript' && step.text && (
+                        // Только текст, без ссылок: расшифровка скриншота —
+                        // не источник, и кликабельных карточек у неё быть не
+                        // должно, иначе она выглядит цитатой сайта.
+                        <p className="mt-1.5 whitespace-pre-wrap break-words text-xs text-black/70 dark:text-white/70">
+                          {step.text}
+                        </p>
+                      )}
 
                       {step.type === 'upload_searching' &&
                         step.queries.length > 0 && (

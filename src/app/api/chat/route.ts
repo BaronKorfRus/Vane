@@ -9,6 +9,10 @@ import db from '@/lib/db';
 import { eq } from 'drizzle-orm';
 import { chats } from '@/lib/db/schema';
 import UploadManager from '@/lib/uploads/manager';
+import { readJsonBody } from '@/lib/vision/request';
+import { prepareVisionContext } from '@/lib/vision/prepare';
+import { parseHistoryImageContext } from '@/lib/vision/context';
+import { isVisionError, visionErrorResponse } from '@/lib/vision/respond';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -45,6 +49,20 @@ const bodySchema = z.object({
   chatModel: chatModelSchema,
   embeddingModel: embeddingModelSchema,
   systemInstructions: z.string().nullable().optional().default(''),
+  /**
+   * Изображения текущего вопроса: base64 data-URL PNG/JPEG, не больше трёх.
+   * Проверяются и распознаются до открытия потока, поэтому ошибка приходит
+   * обычным HTTP-статусом, а не внутри SSE.
+   */
+  images: z.array(z.string()).optional(),
+  /**
+   * Позиции пользовательских реплик в `history`, к которым прикреплялись
+   * изображения. Их ответы исключаются из истории поиска, чтобы расшифровка
+   * не уходила в веб.
+   */
+  historyImageContext: z.array(z.number().int().min(0)).optional(),
+  /** Повторная генерация: брать расшифровку из сохранённого ответа. */
+  reuseSavedImageContext: z.boolean().optional(),
 });
 
 type Body = z.infer<typeof bodySchema>;
@@ -102,7 +120,10 @@ const ensureChatExists = async (input: {
 
 export const POST = async (req: Request) => {
   try {
-    const reqBody = (await req.json()) as Body;
+    // Тело читается с жёстким лимитом 9 МиБ и без доверия Content-Length:
+    // изображения в data-URL делают тело крупным, а `req.json()` прочитал бы
+    // даже заведомо чрезмерный запрос целиком.
+    const reqBody = await readJsonBody(req);
 
     const parseBody = safeValidateBody(reqBody);
 
@@ -135,6 +156,15 @@ export const POST = async (req: Request) => {
       ),
     ]);
 
+    // Изображения проверяются и распознаются ДО открытия потока и до поиска:
+    // при ошибке клиент получает JSON со статусом из спецификации, а не
+    // оборванный SSE, и поиск по нераспознанному скриншоту не начинается.
+    const imageContext = await prepareVisionContext({
+      images: body.images,
+      registry,
+      signal: req.signal,
+    });
+
     const history: ChatTurnMessage[] = body.history.map((msg) => {
       if (msg[0] === 'human') {
         return {
@@ -148,6 +178,14 @@ export const POST = async (req: Request) => {
         };
       }
     });
+
+    // Позиции реплик с изображениями проверяются здесь, а не в агенте:
+    // агент запускается уже после открытия потока, и ошибка стала бы 500
+    // внутри SSE вместо 400 до поиска.
+    const historyImageContext = parseHistoryImageContext(
+      body.historyImageContext,
+      body.history.map((msg) => [msg[0], msg[1]] as [string, string]),
+    );
 
     const agent = new SearchAgent();
     const session = SessionManager.createSession();
@@ -215,6 +253,9 @@ export const POST = async (req: Request) => {
       followUp: message.content,
       chatId: body.message.chatId,
       messageId: body.message.messageId,
+      imageContext,
+      historyImageContext,
+      reuseSavedImageContext: body.reuseSavedImageContext,
       config: {
         llm,
         embedding: embedding,
@@ -245,6 +286,16 @@ export const POST = async (req: Request) => {
       },
     });
   } catch (err) {
+    // Ошибки изображений отдаются с кодом из спецификации: клиент различает
+    // «невалидно», «слишком большое», «не распознано», «модель не настроена»
+    // и «таймаут», и может показать черновик с вложениями для повторной
+    // отправки. Всё остальное остаётся 500.
+    if (isVisionError(err)) {
+      const { status, body } = visionErrorResponse(err);
+      console.error(`Vision request failed (${err.code}): ${err.message}`);
+      return Response.json(body, { status });
+    }
+
     console.error('An error occurred while processing chat request:', err);
     return Response.json(
       { message: 'An error occurred while processing chat request' },

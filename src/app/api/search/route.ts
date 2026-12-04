@@ -4,6 +4,9 @@ import SessionManager from '@/lib/session';
 import { ChatTurnMessage } from '@/lib/types';
 import { SearchSources } from '@/lib/agents/search/types';
 import APISearchAgent from '@/lib/agents/search/api';
+import { readJsonBody } from '@/lib/vision/request';
+import { prepareVisionContext } from '@/lib/vision/prepare';
+import { isVisionError, visionErrorResponse } from '@/lib/vision/respond';
 
 interface ChatRequestBody {
   optimizationMode: 'speed' | 'balanced' | 'quality';
@@ -14,11 +17,13 @@ interface ChatRequestBody {
   history: Array<[string, string]>;
   stream?: boolean;
   systemInstructions?: string;
+  /** base64 data-URL PNG/JPEG, не больше трёх. */
+  images?: string[];
 }
 
 export const POST = async (req: Request) => {
   try {
-    const body: ChatRequestBody = await req.json();
+    const body: ChatRequestBody = (await readJsonBody(req)) as ChatRequestBody;
 
     if (!body.sources || !body.query) {
       return Response.json(
@@ -40,6 +45,15 @@ export const POST = async (req: Request) => {
         body.embeddingModel.key,
       ),
     ]);
+
+    // До поиска и до открытия потока: ошибка распознавания возвращается
+    // обычным JSON, поэтому запрос без изображений видит прежнюю форму
+    // ответа, а запрос с ошибкой — статус из спецификации.
+    const imageContext = await prepareVisionContext({
+      images: body.images,
+      registry,
+      signal: req.signal,
+    });
 
     const history: ChatTurnMessage[] = body.history.map((msg) => {
       return msg[0] === 'human'
@@ -64,6 +78,7 @@ export const POST = async (req: Request) => {
       followUp: body.query,
       chatId: crypto.randomUUID(),
       messageId: crypto.randomUUID(),
+      imageContext,
     });
 
     if (!body.stream) {
@@ -74,6 +89,7 @@ export const POST = async (req: Request) => {
         ) => {
           let message = '';
           let sources: any[] = [];
+          let images: string[] = [];
 
           session.subscribe((event: string, data: Record<string, any>) => {
             if (event === 'data') {
@@ -82,6 +98,8 @@ export const POST = async (req: Request) => {
                   message += data.data;
                 } else if (data.type === 'searchResults') {
                   sources = data.data;
+                } else if (data.type === 'imageContext') {
+                  images = data.data;
                 }
               } catch (error) {
                 reject(
@@ -94,7 +112,16 @@ export const POST = async (req: Request) => {
             }
 
             if (event === 'end') {
-              resolve(Response.json({ message, sources }, { status: 200 }));
+              // Поле `imageContext` появляется только при изображениях:
+              // ответ на обычный запрос не меняется.
+              resolve(
+                Response.json(
+                  images.length > 0
+                    ? { message, sources, imageContext: images }
+                    : { message, sources },
+                  { status: 200 },
+                ),
+              );
             }
 
             if (event === 'error') {
@@ -160,6 +187,18 @@ export const POST = async (req: Request) => {
                     }) + '\n',
                   ),
                 );
+              } else if (data.type === 'imageContext') {
+                // Отдельное событие до событий поиска: клиент видит
+                // расшифровку раньше первого результата, а обычный поток
+                // без изображений не меняется.
+                controller.enqueue(
+                  encoder.encode(
+                    JSON.stringify({
+                      type: 'imageContext',
+                      data: data.data,
+                    }) + '\n',
+                  ),
+                );
               }
             } catch (error) {
               controller.error(error);
@@ -199,6 +238,12 @@ export const POST = async (req: Request) => {
       },
     });
   } catch (err: any) {
+    if (isVisionError(err)) {
+      const { status, body } = visionErrorResponse(err);
+      console.error(`Vision request failed (${err.code}): ${err.message}`);
+      return Response.json(body, { status });
+    }
+
     console.error(`Error in getting search results: ${err.message}`);
     return Response.json(
       { message: 'An error has occurred.' },

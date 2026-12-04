@@ -18,52 +18,43 @@ import { VisionError } from './errors';
 
 export type RawHistory = [string, string][];
 
-export type HistoryImageContextEntry = {
-  /** Позиция пользовательской реплики в history (с нуля). */
-  at: number;
-  /** Расшифровки, привязанные к этой реплике: 1..3 непустых строки. */
-  transcripts: string[];
-};
-
-const MAX_TRANSCRIPTS_PER_TURN = 3;
-
-/** Проверка `historyImageContext` до вызова провайдера. */
+/**
+ * Позиции пользовательских реплик, к которым прикреплялись изображения.
+ *
+ * Клиент присылает только номера: сами расшифровки лежат в сохранённом ответе
+ * (их читает агент при повторной генерации), а для исключения ответов из
+ * истории поиска достаточно позиции. Так по проводу не гоняется лишний текст
+ * и его нельзя подменить.
+ */
 export const parseHistoryImageContext = (
   input: unknown,
   history: RawHistory,
-): HistoryImageContextEntry[] => {
+): number[] => {
   if (input === undefined || input === null) return [];
 
   if (!Array.isArray(input)) {
     throw new VisionError(
       'invalid_request',
-      'historyImageContext must be an array',
+      'historyImageContext must be an array of positions',
     );
   }
 
   const seen = new Set<number>();
 
-  return input.map((entry) => {
-    if (!entry || typeof entry !== 'object') {
-      throw new VisionError(
-        'invalid_request',
-        'historyImageContext entry must be an object',
-      );
-    }
-
-    const at = Number((entry as any).at);
+  return input.map((value) => {
+    const at = Number(value);
 
     if (!Number.isInteger(at) || at < 0 || at >= history.length) {
       throw new VisionError(
         'invalid_request',
-        `historyImageContext.at ${at} is outside history`,
+        `historyImageContext position ${String(value)} is outside history`,
       );
     }
 
     if (history[at][0] !== 'human') {
       throw new VisionError(
         'invalid_request',
-        `historyImageContext.at ${at} is not a user message`,
+        `historyImageContext position ${at} is not a user message`,
       );
     }
 
@@ -76,34 +67,7 @@ export const parseHistoryImageContext = (
 
     seen.add(at);
 
-    const raw = (entry as any).transcripts;
-
-    if (!Array.isArray(raw) || raw.length === 0) {
-      throw new VisionError(
-        'invalid_request',
-        `historyImageContext at ${at} has no transcripts`,
-      );
-    }
-
-    if (raw.length > MAX_TRANSCRIPTS_PER_TURN) {
-      throw new VisionError(
-        'invalid_request',
-        `historyImageContext at ${at} has more than ${MAX_TRANSCRIPTS_PER_TURN} transcripts`,
-      );
-    }
-
-    const transcripts = raw.map((value: unknown) => {
-      if (typeof value !== 'string' || value.trim().length === 0) {
-        throw new VisionError(
-          'invalid_request',
-          `historyImageContext at ${at} has an empty transcript`,
-        );
-      }
-
-      return value.trim();
-    });
-
-    return { at, transcripts };
+    return at;
   });
 };
 
@@ -117,9 +81,9 @@ export const parseHistoryImageContext = (
  */
 export const buildSearchHistory = (
   history: RawHistory,
-  imageContext: HistoryImageContextEntry[],
+  imagePositions: number[],
 ): RawHistory => {
-  const withImages = new Set(imageContext.map((entry) => entry.at));
+  const withImages = new Set(imagePositions);
   const result: RawHistory = [];
 
   for (let i = 0; i < history.length; i++) {
@@ -130,12 +94,13 @@ export const buildSearchHistory = (
       continue;
     }
 
-    // Ответ на реплику с изображениями: проверяем предыдущую пару.
-    const userTurn = [...withImages].some(
-      (at) => at === i - 1 || (at < i && isNearestUserTurn(history, at, i)),
+    // Ответ относится к реплике с изображениями, если между ними нет другой
+    // пользовательской реплики.
+    const answersImageTurn = [...withImages].some(
+      (at) => at < i && isNearestUserTurn(history, at, i),
     );
 
-    if (userTurn) continue;
+    if (answersImageTurn) continue;
 
     result.push([role, content]);
   }
@@ -144,7 +109,11 @@ export const buildSearchHistory = (
 };
 
 /** Ответ относится к пользовательской реплике `at`, если между ними нет другой. */
-const isNearestUserTurn = (history: RawHistory, at: number, assistantAt: number): boolean => {
+const isNearestUserTurn = (
+  history: RawHistory,
+  at: number,
+  assistantAt: number,
+): boolean => {
   for (let i = at + 1; i < assistantAt; i++) {
     if (history[i][0] === 'human') return false;
   }
@@ -161,7 +130,7 @@ export const toChatTurnMessages = (history: RawHistory): ChatTurnMessage[] =>
 /**
  * Расшифровки текущего вопроса: блок данных вложения для модели ответа.
  *
- * Отдаётся отдельным сообщением, а не вклеивается в вопрос: модель должна
+ * Отдаётся отдельным блоком, а не вклеивается в вопрос: модель должна
  * понимать, что это содержимое скриншота, и не цитировать его как источник.
  */
 export const buildAttachmentBlock = (transcripts: string[]): string => {

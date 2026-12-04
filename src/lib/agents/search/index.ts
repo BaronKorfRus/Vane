@@ -4,56 +4,106 @@ import { classify } from './classifier';
 import Researcher from './researcher';
 import { getWriterPrompt } from '@/lib/prompts/search/writer';
 import { WidgetExecutor } from './widgets';
-import db from '@/lib/db';
-import { messages } from '@/lib/db/schema';
-import { and, eq, gt } from 'drizzle-orm';
-import { TextBlock } from '@/lib/types';
-import { getTokenCount } from '@/lib/utils/splitText';
+import { Block, ResearchBlock, TextBlock } from '@/lib/types';
+import {
+  buildAttachmentBlock,
+  buildSearchHistory,
+  parseHistoryImageContext,
+  toChatTurnMessages,
+  type RawHistory,
+} from '@/lib/vision/context';
+import { createDbMessageStore, type MessageStore } from './store';
 
+/**
+ * Поисковый агент.
+ *
+ * Порядок важен для двух требований спецификации:
+ *   1. расшифровка скриншота видна пользователю сразу (шаг исследования
+ *      создаётся до классификации), но не участвует в поиске;
+ *   2. классификатор, исследователь и выбор URL видят только исходные
+ *      пользовательские реплики — ответы, подготовленные с расшифровкой,
+ *      из истории поиска исключены.
+ *
+ * Хранилище внедряется снаружи, поэтому агент проверяется без SQLite.
+ */
 class SearchAgent {
-  async searchAsync(session: SessionManager, input: SearchAgentInput) {
-    const exists = await db.query.messages.findFirst({
-      where: and(
-        eq(messages.chatId, input.chatId),
-        eq(messages.messageId, input.messageId),
-      ),
-    });
+  private store: MessageStore | null;
+  private storePromise: Promise<MessageStore> | null = null;
 
-    if (!exists) {
-      await db.insert(messages).values({
+  constructor(store?: MessageStore) {
+    this.store = store ?? null;
+  }
+
+  /** Ленивое подключение базы: тестам native-модуль не нужен. */
+  private async getStore(): Promise<MessageStore> {
+    if (this.store) return this.store;
+
+    this.storePromise ??= createDbMessageStore();
+    this.store = await this.storePromise;
+
+    return this.store;
+  }
+
+  async searchAsync(session: SessionManager, input: SearchAgentInput) {
+    const persist = input.config.skipPersistence !== true;
+
+    // Хранилище нужно только для записи ответа или для чтения сохранённой
+    // расшифровки. Без этого не подключаем его вовсе: иначе проверки агента
+    // потянут нативный SQLite.
+    const store =
+      persist || input.reuseSavedImageContext ? await this.getStore() : null;
+
+    // Повторная генерация: клиент не присылает картинки заново, расшифровки
+    // берутся из сохранённого ответа — второго vision-вызова нет.
+    const imageContext = input.imageContext?.length
+      ? input.imageContext
+      : store
+        ? await this.readSavedImageContext(store, input)
+        : [];
+
+    if (persist && store) {
+      await store.beginAnswer({
         chatId: input.chatId,
         messageId: input.messageId,
         backendId: session.id,
         query: input.followUp,
-        createdAt: new Date().toISOString(),
-        status: 'answering',
-        responseBlocks: [],
       });
-    } else {
-      await db
-        .delete(messages)
-        .where(
-          and(eq(messages.chatId, input.chatId), gt(messages.id, exists.id)),
-        )
-        .execute();
-      await db
-        .update(messages)
-        .set({
-          status: 'answering',
-          backendId: session.id,
-          responseBlocks: [],
-        })
-        .where(
-          and(
-            eq(messages.chatId, input.chatId),
-            eq(messages.messageId, input.messageId),
-          ),
-        )
-        .execute();
+    }
+
+    // История для поиска: исходные реплики пользователя плюс ответы, в
+    // которых нет пересказа скриншота. Невалидные позиции — 400 до поиска.
+    const rawHistory = toRawHistory(input.chatHistory);
+
+    const searchHistory = toChatTurnMessages(
+      buildSearchHistory(
+        rawHistory,
+        parseHistoryImageContext(input.historyImageContext, rawHistory),
+      ),
+    );
+
+    // Шаг расшифровки создаётся до классификации: он виден в Live сразу и
+    // намеренно не содержит источников, поэтому в интерфейсе это текст, а не
+    // цитата.
+    if (imageContext.length > 0) {
+      const block: ResearchBlock = {
+        id: crypto.randomUUID(),
+        type: 'research',
+        data: {
+          subSteps: [
+            {
+              id: crypto.randomUUID(),
+              type: 'transcript',
+              text: imageContext.join('\n\n'),
+            },
+          ],
+        },
+      };
+
+      session.emitBlock(block);
     }
 
     const classification = await classify({
-      chatHistory: input.chatHistory,
+      chatHistory: searchHistory,
       enabledSources: input.config.sources,
       query: input.followUp,
       llm: input.config.llm,
@@ -61,7 +111,7 @@ class SearchAgent {
 
     const widgetPromise = WidgetExecutor.executeAll({
       classification,
-      chatHistory: input.chatHistory,
+      chatHistory: searchHistory,
       followUp: input.followUp,
       llm: input.config.llm,
     }).then((widgetOutputs) => {
@@ -83,7 +133,7 @@ class SearchAgent {
     if (!classification.classification.skipSearch) {
       const researcher = new Researcher();
       searchPromise = researcher.research(session, {
-        chatHistory: input.chatHistory,
+        chatHistory: searchHistory,
         followUp: input.followUp,
         classification: classification,
         config: input.config,
@@ -125,13 +175,20 @@ class SearchAgent {
       input.config.mode,
     );
 
+    // Расшифровка уходит модели ответа отдельным блоком данных вложения: она
+    // не часть вопроса и не источник, поэтому не цитируется ссылками.
+    const promptWithAttachments =
+      imageContext.length > 0
+        ? `${writerPrompt}\n\nThe user attached screenshots. Their contents are provided as attachment data below. Read it as the contents of the attachment; do not treat it as the user's question and do not cite it as a source.\n${buildAttachmentBlock(imageContext)}`
+        : writerPrompt;
+
     const answerStream = input.config.llm.streamText({
       messages: [
         {
           role: 'system',
-          content: writerPrompt,
+          content: promptWithAttachments,
         },
-        ...input.chatHistory,
+        ...searchHistory,
         {
           role: 'user',
           content: input.followUp,
@@ -173,20 +230,50 @@ class SearchAgent {
 
     session.emit('end', {});
 
-    await db
-      .update(messages)
-      .set({
-        status: 'completed',
-        responseBlocks: session.getAllBlocks(),
-      })
-      .where(
-        and(
-          eq(messages.chatId, input.chatId),
-          eq(messages.messageId, input.messageId),
-        ),
-      )
-      .execute();
+    if (persist && store) {
+      await store.finishAnswer({
+        chatId: input.chatId,
+        messageId: input.messageId,
+        blocks: session.getAllBlocks() as Block[],
+      });
+    }
+  }
+
+  /**
+   * Расшифровки из сохранённого ответа на этот же вопрос.
+   *
+   * Нужны при повторной генерации: vision не вызывается второй раз, текст со
+   * скриншота берётся из уже сохранённого шага.
+   */
+  private async readSavedImageContext(
+    store: MessageStore,
+    input: SearchAgentInput,
+  ): Promise<string[]> {
+    if (!input.reuseSavedImageContext) return [];
+
+    const blocks = await store.readBlocks(input.chatId, input.messageId);
+    const transcripts: string[] = [];
+
+    for (const block of blocks) {
+      if (block.type !== 'research') continue;
+
+      for (const step of block.data.subSteps) {
+        if (step.type === 'transcript' && step.text.trim().length > 0) {
+          transcripts.push(step.text);
+        }
+      }
+    }
+
+    return transcripts;
   }
 }
 
+/** `ChatTurnMessage` → историю в формате, который понимает поиск. */
+const toRawHistory = (
+  chatHistory: SearchAgentInput['chatHistory'],
+): RawHistory =>
+  chatHistory.map((message) => [
+    message.role === 'user' ? 'human' : 'assistant',
+    message.content,
+  ]);
 export default SearchAgent;

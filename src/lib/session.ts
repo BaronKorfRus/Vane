@@ -1,4 +1,4 @@
-import { EventEmitter } from 'stream';
+import { EventEmitter } from 'events';
 import { applyPatch } from 'rfc6902';
 import { Block } from './types';
 
@@ -19,9 +19,14 @@ class SessionManager {
   constructor(id?: string) {
     this.id = id ?? crypto.randomUUID();
 
-    setTimeout(() => {
+    // Таймер уборки не должен удерживать процесс: иначе `node --test`
+    // висит полчаса после последнего теста, а в сервере это не нужно —
+    // процесс живёт сам по себе.
+    const cleanup = setTimeout(() => {
       SessionManager.sessions.delete(this.id);
     }, this.TTL_MS);
+
+    cleanup.unref?.();
   }
 
   static getSession(id: string): SessionManager | undefined {

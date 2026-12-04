@@ -19,6 +19,9 @@ import {
   removeDraftItem,
   type DraftRecord,
 } from '@/lib/intake/client';
+import { useChat } from '@/lib/hooks/useChat';
+import { downscaleBrowserImage } from '@/lib/vision/client';
+import { MAX_IMAGES } from '@/lib/vision/limits';
 
 /**
  * Черновик, открытый из «Поделиться» на iPhone.
@@ -36,6 +39,7 @@ const DraftPage = () => {
   const params = useParams<{ token: string }>();
   const router = useRouter();
   const token = params?.token ?? '';
+  const { sendMessageWithImages, chatId } = useChat();
 
   const [record, setRecord] = useState<DraftRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,24 +122,55 @@ const DraftPage = () => {
   };
 
   /**
-   * Отправка вопроса без вложения.
+   * Отправка вопроса вместе с изображениями черновика.
    *
-   * Вложение НЕ удаляется: на этапе 1 картинки ещё не распознаются, а аудио
-   * ждёт диктовки этапа 3. Локальная копия остаётся в IndexedDB до истечения
-   * TTL, поэтому вопрос отправляется как обычный текстовый поиск, и об этом
-   * сказано прямо, а не молча.
+   * Изображения уменьшаются здесь и уходят в общий путь отправки — тот же,
+   * что у поля ввода: один vision-вызов, тот же шаг расшифровки и та же
+   * обработка ошибок. Текст без изображений отправляется как обычный поиск.
    */
-  const submitTextOnly = async (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = question.trim();
-    if (!text || sending) return;
+    if ((!text && previews.length === 0) || sending) return;
 
     setSending(true);
+
     try {
-      // Сохраняем явно: таймер автосохранения может ещё не сработать, а
-      // страница сейчас уйдёт на поиск.
       await putDraftQuestion(token, text).catch(() => undefined);
-      router.push(`/?q=${encodeURIComponent(text)}`);
+
+      const blobs = previews
+        .map((preview) => record?.blobs[preview.item.index])
+        .filter((blob): blob is Blob => blob !== undefined)
+        .slice(0, MAX_IMAGES);
+
+      const prepared: string[] = [];
+
+      for (const blob of blobs) {
+        try {
+          const { dataUrl } = await downscaleBrowserImage(blob);
+          prepared.push(dataUrl);
+        } catch (err) {
+          // Одно изображение не должно срывать отправку остальных: оно
+          // пропускается, а пользователь видит предупреждение.
+          setError(
+            err instanceof Error
+              ? `Одно изображение не удалось подготовить: ${err.message}`
+              : 'Одно изображение не удалось подготовить.',
+          );
+        }
+      }
+
+      const sent = await sendMessageWithImages(text, prepared);
+
+      if (!sent) {
+        // Ошибку показал общий путь отправки, черновик и текст остались.
+        return;
+      }
+
+      // Ответ принят сервером: одноразовый черновик больше не нужен, а
+      // пользователь переходит в сам чат, а не остаётся на странице черновика.
+      await deleteDraft(token).catch(() => undefined);
+      router.push(chatId ? `/c/${chatId}` : '/');
     } finally {
       setSending(false);
     }
@@ -208,16 +243,15 @@ const DraftPage = () => {
           </div>
           <p className="flex items-start gap-1 text-[11px] text-black/50 dark:text-white/50">
             <ImageIcon size={12} className="mt-[2px] shrink-0" />
-            Распознавание изображений подключается на следующем этапе. Пока
-            картинка остаётся в черновике и не уходит ни в поиск, ни провайдеру.
+            Текст с изображений распознаёт внешняя vision-модель. Не отправляйте
+            чужие скриншоты и документы.
           </p>
         </div>
       )}
 
-      {(hasImages || audio) && (
+      {audio && (
         <p className="rounded-md bg-light-100 px-3 py-2 text-[11px] text-black/60 dark:bg-dark-100 dark:text-white/60">
-          Сейчас отправится только текст вопроса: распознавание вложений ещё не
-          подключено, файл остаётся в черновике.
+          Аудио останется здесь: расшифровка с микрофона появится позже.
         </p>
       )}
 
@@ -236,7 +270,7 @@ const DraftPage = () => {
         </div>
       )}
 
-      <form onSubmit={submitTextOnly} className="flex flex-col gap-3">
+      <form onSubmit={submit} className="flex flex-col gap-3">
         <textarea
           value={question}
           onChange={(e) => setQuestion(e.target.value)}
@@ -257,7 +291,7 @@ const DraftPage = () => {
 
           <button
             type="submit"
-            disabled={!question.trim() || sending}
+            disabled={(!question.trim() && previews.length === 0) || sending}
             className="flex items-center gap-1 rounded-full bg-sky-500 px-3 py-2 text-xs text-white transition disabled:bg-[#e0e0dc] disabled:text-black/40 dark:disabled:bg-[#ececec21] dark:disabled:text-white/40"
           >
             {sending ? (

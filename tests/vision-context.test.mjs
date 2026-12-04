@@ -17,40 +17,37 @@ const history = [
   ['assistant', 'Уточняю по источникам.'],
 ];
 
+const isInvalid = (err) => err?.name === 'VisionError' && err.status === 400;
+
 test('позиция должна указывать на пользовательскую реплику', async () => {
   const { parseHistoryImageContext } = await import(
     '../src/lib/vision/context.ts'
   );
-  const { VisionError } = await import('../src/lib/vision/errors.ts');
 
   for (const bad of [
-    [{ at: 1, transcripts: ['текст'] }],
-    [{ at: 9, transcripts: ['текст'] }],
-    [{ at: -1, transcripts: ['текст'] }],
-    [{ at: 0, transcripts: [] }],
-    [{ at: 0, transcripts: ['  '] }],
-    [{ at: 0, transcripts: ['a', 'b', 'c', 'd'] }],
-    [{ at: 0, transcripts: ['a'] }, { at: 0, transcripts: ['b'] }],
+    [1], // ответ модели, а не вопрос
+    [9], // за пределами истории
+    [-1],
+    ['0x'],
+    [0.5],
+    [0, 0], // повтор
+    [{ at: 0 }], // объект вместо позиции
   ]) {
     assert.throws(
       () => parseHistoryImageContext(bad, history),
-      (err) => err instanceof VisionError && err.status === 400,
+      isInvalid,
       `должен отклонить ${JSON.stringify(bad)}`,
     );
   }
 });
 
-test('корректный historyImageContext принимается', async () => {
+test('корректные позиции принимаются', async () => {
   const { parseHistoryImageContext } = await import(
     '../src/lib/vision/context.ts'
   );
 
-  const parsed = parseHistoryImageContext(
-    [{ at: 0, transcripts: ['первый', 'второй'] }],
-    history,
-  );
-
-  assert.deepEqual(parsed, [{ at: 0, transcripts: ['первый', 'второй'] }]);
+  assert.deepEqual(parseHistoryImageContext([0, 2], history), [0, 2]);
+  assert.deepEqual(parseHistoryImageContext(undefined, history), []);
 });
 
 test('ответ, подготовленный с расшифровкой, не идёт в поиск', async () => {
@@ -58,12 +55,8 @@ test('ответ, подготовленный с расшифровкой, не
     '../src/lib/vision/context.ts'
   );
 
-  const context = parseHistoryImageContext(
-    [{ at: 0, transcripts: [`скриншот с ${MARKER}`] }],
-    history,
-  );
-
-  const searchHistory = buildSearchHistory(history, context);
+  const positions = parseHistoryImageContext([0], history);
+  const searchHistory = buildSearchHistory(history, positions);
   const flat = JSON.stringify(searchHistory);
 
   assert.ok(
@@ -71,11 +64,14 @@ test('ответ, подготовленный с расшифровкой, не
     `контрольный маркер утёк в историю поиска: ${flat}`,
   );
   assert.deepEqual(
-    searchHistory.map(([role]) => role),
-    ['human', 'human', 'assistant'],
-    'вопрос пользователя и обычный ответ следующей реплики остаются',
+    searchHistory,
+    [
+      ['human', 'что на скриншоте?'],
+      ['human', 'а подробнее?'],
+      ['assistant', 'Уточняю по источникам.'],
+    ],
+    'вопрос пользователя остаётся, ответ с пересказом выпадает',
   );
-  assert.equal(searchHistory[0][1], 'что на скриншоте?');
 });
 
 test('чат без изображений полностью сохраняет историю', async () => {
@@ -104,24 +100,38 @@ test('утечка не появляется и после второго воп
     ['human', 'итог?'],
   ];
 
-  const context = parseHistoryImageContext(
-    [
-      { at: 0, transcripts: [`a ${MARKER}`] },
-      { at: 2, transcripts: [`b ${MARKER}`] },
-    ],
-    twoImageTurns,
-  );
+  const positions = parseHistoryImageContext([0, 2], twoImageTurns);
+  const searchHistory = buildSearchHistory(twoImageTurns, positions);
 
-  const searchHistory = buildSearchHistory(twoImageTurns, context);
   assert.ok(!JSON.stringify(searchHistory).includes(MARKER));
-  assert.deepEqual(
-    searchHistory.map(([role, text]) => [role, text]),
-    [
-      ['human', 'первый скриншот'],
-      ['human', 'второй скриншот'],
-      ['human', 'итог?'],
-    ],
-  );
+  assert.deepEqual(searchHistory, [
+    ['human', 'первый скриншот'],
+    ['human', 'второй скриншот'],
+    ['human', 'итог?'],
+  ]);
+});
+
+test('ответ, не относящийся к картинке, остаётся', async () => {
+  const { buildSearchHistory } = await import('../src/lib/vision/context.ts');
+
+  const mixed = [
+    ['human', 'обычный вопрос'],
+    ['assistant', 'обычный ответ'],
+    ['human', 'вот скриншот'],
+    ['assistant', `пересказ ${MARKER}`],
+    ['human', 'спасибо'],
+    ['assistant', 'пожалуйста'],
+  ];
+
+  const searchHistory = buildSearchHistory(mixed, [2]);
+
+  assert.deepEqual(searchHistory, [
+    ['human', 'обычный вопрос'],
+    ['assistant', 'обычный ответ'],
+    ['human', 'вот скриншот'],
+    ['human', 'спасибо'],
+    ['assistant', 'пожалуйста'],
+  ]);
 });
 
 test('блок вложения для writer содержит расшифровку как данные', async () => {

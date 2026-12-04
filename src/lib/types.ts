@@ -99,13 +99,27 @@ export type UploadSearchResultsResearchBlock = {
   results: Chunk[];
 };
 
+/**
+ * Распознанный текст прикреплённых изображений.
+ *
+ * Отдельный шаг исследования, а не результат поиска: у него намеренно нет
+ * поля `reading`, поэтому интерфейс показывает его простым текстом без
+ * ссылок-источников. Так содержимое скриншота не выглядит цитатой сайта.
+ */
+export type TranscriptResearchBlock = {
+  id: string;
+  type: 'transcript';
+  text: string;
+};
+
 export type ResearchBlockSubStep =
   | ReasoningResearchBlock
   | SearchingResearchBlock
   | SearchResultsResearchBlock
   | ReadingResearchBlock
   | UploadSearchingResearchBlock
-  | UploadSearchResultsResearchBlock;
+  | UploadSearchResultsResearchBlock
+  | TranscriptResearchBlock;
 
 export type ResearchBlock = {
   id: string;
