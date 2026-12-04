@@ -107,6 +107,8 @@ COPY scripts/searx-check.mjs ./searx-check.mjs
 COPY scripts/intake-check.mjs ./intake-check.mjs
 # Проверка приёма изображений: отказ до провайдера, лимиты, статусы.
 COPY scripts/vision-check.mjs ./vision-check.mjs
+# Проверка настоящего распознавания на синтетических картинках.
+COPY scripts/vision-real-check.mjs ./vision-real-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 

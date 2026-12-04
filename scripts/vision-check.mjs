@@ -15,7 +15,16 @@
  * понятное сообщение, а не внутреннюю формулировку.
  */
 
-const BASE = (process.argv[2] ?? 'http://127.0.0.1:3000').replace(/\/$/, '');
+import os from 'node:os';
+
+/**
+ * Адрес приложения. По умолчанию — имя контейнера: standalone-сервер Next
+ * слушает конкретный адрес, а не loopback, поэтому `127.0.0.1` даёт
+ * `ECONNREFUSED`, хотя приложение работает.
+ */
+const BASE = (
+  process.argv[2] ?? `http://${os.hostname()}:3000`
+).replace(/\/$/, '');
 
 let failures = 0;
 
