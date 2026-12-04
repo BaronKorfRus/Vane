@@ -48,7 +48,7 @@ const storeWith = (transcripts) => ({
   finishAnswer: async () => {},
 });
 
-const run = async ({ calls, store, historyImageContext }) => {
+const run = async ({ calls, store, historyImageContext, imageContext }) => {
   const SearchAgent = (await import('../src/lib/agents/search/index.ts'))
     .default;
   const SessionManager = (await import('../src/lib/session.ts')).default;
@@ -65,6 +65,7 @@ const run = async ({ calls, store, historyImageContext }) => {
     chatId: 'follow-up',
     messageId: 'follow-up-2',
     historyImageContext,
+    imageContext,
     config: {
       llm: spyLlm(calls),
       embedding: { embedText: async () => [[0]] },
@@ -161,4 +162,47 @@ test('без позиции картинки прошлый контекст н�
     .join('\n');
 
   assert.ok(!writer.includes(MARKER));
+});
+
+test('новый скриншот и прошлый в одном вопросе доходят до модели вместе', async () => {
+  const calls = [];
+  const NEW = 'НОВЫЙ-3A19';
+
+  const session = await run({
+    calls,
+    store: storeWith([`Изображение 1:\n${MARKER}`]),
+    historyImageContext: [0],
+    imageContext: [`Изображение 1:\n${NEW}`],
+  });
+
+  const writer = calls
+    .filter((call) => call.role === 'writer')
+    .map((call) => JSON.stringify(call.messages))
+    .join('\n');
+
+  assert.match(writer, new RegExp(MARKER), 'прошлый скриншот потерян');
+  assert.match(writer, new RegExp(NEW), 'новый скриншот потерян');
+
+  // В новом сообщении шаг один и относится только к текущему скриншоту:
+  // прошлый текст пользователь уже видел.
+  const steps = session
+    .getAllBlocks()
+    .flatMap((block) =>
+      block.type === 'research'
+        ? block.data.subSteps.filter((step) => step.type === 'transcript')
+        : [],
+    );
+
+  assert.equal(steps.length, 1);
+  assert.match(steps[0].text, new RegExp(NEW));
+  assert.ok(!steps[0].text.includes(MARKER));
+
+  // И прошлая расшифровка не уходит в поиск даже вместе с новой.
+  const classifier = calls
+    .filter((call) => call.role === 'classifier')
+    .map((call) => JSON.stringify(call.messages))
+    .join('\n');
+
+  assert.ok(!classifier.includes(MARKER), 'прошлая расшифровка утекла в поиск');
+  assert.ok(!classifier.includes(NEW), 'новая расшифровка утекла в поиск');
 });
