@@ -848,12 +848,21 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(requestBody),
+    }).catch((err) => {
+      // Сеть недоступна: без этой ветки `loading` остался бы включённым и
+      // поле ввода залипло бы до перезагрузки страницы.
+      console.error('Chat request failed:', err);
+      return null;
     });
 
     // Ошибки изображений приходят до потока обычным HTTP-статусом: вложения
     // и текст остаются, чтобы попытку можно было повторить.
-    if (!res.ok) {
-      toast.error(await describeSendFailure(res));
+    if (!res || !res.ok) {
+      toast.error(
+        res
+          ? await describeSendFailure(res)
+          : 'Не удалось связаться с сервером. Черновик сохранён.',
+      );
 
       setMessages((prev) => prev.filter((msg) => msg.messageId !== messageId));
       setLoading(false);
@@ -864,32 +873,63 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     // при ошибке они бы исчезли вместе с черновиком.
     if (hasImages && clearAfterSend) clearImages();
 
-    if (!res.body) throw new Error('No response body');
+    if (!res.body) {
+      // Тело пропало после успешного статуса: без сброса `loading` поле
+      // ввода залипло бы, а сообщение осталось бы в статусе ответа.
+      setLoading(false);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.messageId === messageId
+            ? { ...msg, status: 'error' as const }
+            : msg,
+        ),
+      );
+      toast.error('Ответ оборвался. Черновик сохранён, можно повторить.');
 
-    const reader = res.body?.getReader();
+      return false;
+    }
+
+    const reader = res.body.getReader();
     const decoder = new TextDecoder('utf-8');
 
     let partialChunk = '';
 
     const messageHandler = getMessageHandler(newMessage);
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
 
-      partialChunk += decoder.decode(value, { stream: true });
+        partialChunk += decoder.decode(value, { stream: true });
 
-      try {
-        const messages = partialChunk.split('\n');
-        for (const msg of messages) {
-          if (!msg.trim()) continue;
-          const json = JSON.parse(msg);
-          messageHandler(json);
+        try {
+          const messages = partialChunk.split('\n');
+          for (const msg of messages) {
+            if (!msg.trim()) continue;
+            const json = JSON.parse(msg);
+            messageHandler(json);
+          }
+          partialChunk = '';
+        } catch (error) {
+          console.warn('Incomplete JSON, waiting for next chunk...');
         }
-        partialChunk = '';
-      } catch (error) {
-        console.warn('Incomplete JSON, waiting for next chunk...');
       }
+    } catch (err) {
+      // Обрыв посреди потока: сообщение не должно навсегда остаться в
+      // «отвечает», иначе кнопки и повторная отправка заблокированы.
+      console.error('Chat stream failed:', err);
+      setLoading(false);
+      setMessages((prev) =>
+        prev.map((msg) =>
+          msg.messageId === messageId
+            ? { ...msg, status: 'error' as const }
+            : msg,
+        ),
+      );
+      toast.error('Ответ оборвался. Можно повторить отправку.');
+
+      return false;
     }
 
     return true;
