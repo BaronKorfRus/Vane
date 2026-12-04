@@ -14,7 +14,11 @@
  * Тексты синтетические: никаких рабочих ответов и данных пользователя.
  */
 
+import { execFile } from 'node:child_process';
 import os from 'node:os';
+import { promisify } from 'node:util';
+
+const execFileAsync = promisify(execFile);
 
 const BASE = (process.argv[2] ?? `http://${os.hostname()}:3000`).replace(
   /\/$/,
@@ -90,6 +94,19 @@ const toPcm16k = ({ data }) => {
 
 const phrase = 'Проверка синтеза речи проходит успешно.';
 
+/** Развернуть числа словами так же, как это делает рабочий процесс. */
+const expandTexts = async (...texts) => {
+  const python = process.env.TTS_PYTHON ?? '/opt/tts-venv/bin/python';
+  const worker = process.env.TTS_WORKER_SCRIPT ?? '/opt/tts/worker.py';
+
+  const { stdout } = await execFileAsync(python, [worker, '--expand', ...texts], {
+    maxBuffer: 4 * 1024 * 1024,
+    env: process.env,
+  });
+
+  return JSON.parse(stdout.trim().split('\n').pop()).expanded;
+};
+
 const run = async () => {
   console.log(`TTS check against ${BASE}`);
 
@@ -109,6 +126,45 @@ const run = async () => {
 
   const broken = await post('{"text": ');
   check(broken.status === 400, 'битый JSON — 400', String(broken.status));
+
+  // --- Числа словами: именно этот текст уходит в синтез -------------------
+
+  const expanded = await expandTexts(
+    'Версия 2.6.1 вышла 3 марта 2026 года, рост 12,5 процента.',
+    'В 2026 году выпуск вырос на 5 %, а доля — на 2 %.',
+    'FastAPI и PostgreSQL работают через Docker.',
+  );
+
+  check(
+    expanded[0].includes('две тысячи двадцать шестого года'),
+    'дата раскрыта словами',
+    expanded[0],
+  );
+  check(
+    expanded[0].includes('два точка шесть точка один'),
+    'версия раскрыта словами',
+    expanded[0],
+  );
+  check(
+    expanded[0].includes('двенадцать точка пять процента'),
+    'процент раскрыт словами',
+    expanded[0],
+  );
+  check(
+    expanded[1].includes('две тысячи двадцать шестом году'),
+    'год в предложном падеже',
+    expanded[1],
+  );
+  check(
+    expanded[1].includes('пять процентов') && expanded[1].includes('два процента'),
+    'согласование процентов',
+    expanded[1],
+  );
+  check(
+    expanded[2].includes('Фастапи') && expanded[2].includes('Докер'),
+    'латинские термины переведены в русскую запись',
+    expanded[2],
+  );
 
   // --- Холодный и прогретый синтез ---------------------------------------
 

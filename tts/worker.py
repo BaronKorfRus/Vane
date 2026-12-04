@@ -23,6 +23,8 @@ import time
 import traceback
 import wave
 
+from ru_terms import prepare_for_speech as _prepare
+
 MODEL_PATH = os.environ.get("TTS_MODEL", "/opt/tts/models/v5_cis_base_nostress.pt")
 SPEAKER = os.environ.get("TTS_SPEAKER", "ru_ekaterina")
 RATE = int(os.environ.get("TTS_RATE", "48000"))
@@ -69,7 +71,7 @@ def load_accent():
 
 def synth(model, accent, text):
     """Разметить ударения и синтезировать WAV. Возвращает (путь, сек)."""
-    accented = accent.process_all(text)
+    accented = accent.process_all(_prepare(text))
 
     audio = model.apply_tts(text=accented, speaker=SPEAKER, sample_rate=RATE)
     data = (audio.detach().float().clamp(-1, 1) * 32767).to(
@@ -124,10 +126,15 @@ def prepare():
 
 
 def main():
+    if len(sys.argv) > 2 and sys.argv[1] == "--expand":
+        texts = sys.argv[2:]
+        emit({"expanded": [_prepare(text) for text in texts]})
+        return
+
     if len(sys.argv) > 2 and sys.argv[1] == "--accent":
         accent = load_accent()
         texts = sys.argv[2:]
-        emit({"accented": [accent.process_all(text) for text in texts]})
+        emit({"accented": [accent.process_all(_prepare(text)) for text in texts]})
         return
 
     if len(sys.argv) > 2 and sys.argv[1] == "--synth":

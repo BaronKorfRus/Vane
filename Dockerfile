@@ -97,11 +97,11 @@ ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
 RUN python3 -m venv /opt/tts-venv
 
 COPY tts/requirements.lock /opt/tts-requirements.lock
-RUN /opt/tts-venv/bin/pip install --no-cache-dir --only-binary=:all: \
+RUN /opt/tts-venv/bin/pip install --no-cache-dir \
     --extra-index-url https://download.pytorch.org/whl/cpu \
     -r /opt/tts-requirements.lock
 
-COPY tts/worker.py tts/models.lock.json /opt/tts/
+COPY tts/worker.py tts/ru_numbers.py tts/ru_terms.py tts/models.lock.json /opt/tts/
 RUN mkdir -p /opt/tts/models /opt/tts/ruaccent /opt/tts/hf \
     && curl -fL --retry 3 --max-time 900 \
        -o /opt/tts/models/v5_cis_base_nostress.pt \
