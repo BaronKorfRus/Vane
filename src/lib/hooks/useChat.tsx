@@ -25,6 +25,7 @@ import {
 } from '../vision/useImageAttachments';
 import { historyEntriesBefore, shapeOfBlocks } from '../vision/history';
 import { buildChatRequestBody } from '../vision/chat-request';
+import { describeSendFailure } from '../vision/send-failure';
 
 export type Section = {
   message: Message;
@@ -852,11 +853,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
     // Ошибки изображений приходят до потока обычным HTTP-статусом: вложения
     // и текст остаются, чтобы попытку можно было повторить.
     if (!res.ok) {
-      const errorBody = await res.json().catch(() => ({}));
-      toast.error(
-        errorBody.message ||
-          `Не удалось отправить сообщение (${res.status}). Черновик сохранён.`,
-      );
+      toast.error(await describeSendFailure(res));
 
       setMessages((prev) => prev.filter((msg) => msg.messageId !== messageId));
       setLoading(false);
