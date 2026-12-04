@@ -86,6 +86,42 @@ USER root
 
 WORKDIR /home/vane
 
+# --- Локальная озвучка: Silero v5 CIS base + RUAccent ---
+# Ставится ДО копирования приложения: torch и веса меняются редко, а сборка
+# приложения — на каждой правке. Сеть нужна только здесь; в рантайме веса
+# берутся из образа и внешние сервисы не вызываются.
+ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    PIP_DEFAULT_TIMEOUT=60 \
+    HF_HUB_DISABLE_TELEMETRY=1
+
+RUN python3 -m venv /opt/tts-venv
+
+COPY tts/requirements.lock /opt/tts-requirements.lock
+RUN /opt/tts-venv/bin/pip install --no-cache-dir --only-binary=:all: \
+    --extra-index-url https://download.pytorch.org/whl/cpu \
+    -r /opt/tts-requirements.lock
+
+COPY tts/worker.py tts/models.lock.json /opt/tts/
+RUN mkdir -p /opt/tts/models /opt/tts/ruaccent /opt/tts/hf \
+    && curl -fL --retry 3 --max-time 900 \
+       -o /opt/tts/models/v5_cis_base_nostress.pt \
+       https://models.silero.ai/models/tts/ru/v5_cis_base_nostress.pt \
+    && echo "0405777e332906f0644e08a680f7cfdc2137ea864090079c1fdd30a43c1b8761  /opt/tts/models/v5_cis_base_nostress.pt" | sha256sum -c -
+
+# Подготовка RUAccent с конечным таймаутом: загрузка весов не должна подвесить
+# сборку. Дальше образ работает офлайн (HF_HUB_OFFLINE).
+ENV TTS_MODEL=/opt/tts/models/v5_cis_base_nostress.pt \
+    TTS_MODEL_SHA256=0405777e332906f0644e08a680f7cfdc2137ea864090079c1fdd30a43c1b8761 \
+    RUACCENT_WORKDIR=/opt/tts/ruaccent \
+    HF_HOME=/opt/tts/hf \
+    TTS_TMP_DIR=/tmp/vane-tts \
+    TTS_PYTHON=/opt/tts-venv/bin/python
+
+RUN TTS_PREPARE=1 timeout -k 30 900 /opt/tts-venv/bin/python /opt/tts/worker.py
+
+ENV HF_HUB_OFFLINE=1 \
+    TRANSFORMERS_OFFLINE=1
+
 # Ниже — только то, что зависит от текущего коммита.
 COPY --from=builder /home/vane/public ./public
 COPY --from=builder /home/vane/.next/static ./public/_next/static
@@ -114,6 +150,8 @@ COPY scripts/vision-real-check.mjs ./vision-real-check.mjs
 COPY scripts/chat-vision-check.mjs ./chat-vision-check.mjs
 # Проверка распознавания речи: PCM, лимиты, занятость и реальный GGUF.
 COPY scripts/transcribe-check.mjs ./transcribe-check.mjs
+# Проверка локальной озвучки: WAV, лимиты, омографы и офлайн-синтез.
+COPY scripts/tts-check.mjs ./tts-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
