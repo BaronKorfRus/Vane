@@ -41,6 +41,11 @@ export type DictationOptions = {
   onText: (text: string) => void;
   /** Сообщение об ошибке для показа рядом с полем. */
   onError?: (message: string) => void;
+  /**
+   * Ключ текущего чата/черновика. При его смене запись отменяется, а результат
+   * в полёте отбрасывается: текст не должен уехать в другой чат.
+   */
+  resetKey?: string;
 };
 
 export type DictationController = {
@@ -130,6 +135,7 @@ export const transcribeAudioBlob = async (
 export const useDictation = ({
   onText,
   onError,
+  resetKey,
 }: DictationOptions): DictationController => {
   const [phase, setPhase] = useState<DictationPhase>('idle');
   const [elapsed, setElapsed] = useState(0);
@@ -365,6 +371,18 @@ export const useDictation = ({
   );
 
   const clearError = useCallback(() => setError(null), []);
+
+  // Смена чата/черновика: запись и распознавание не должны переехать в другой
+  // чат. Ключ сравнивается с предыдущим, чтобы первый рендер ничего не сбрасывал.
+  const resetKeyRef = useRef(resetKey);
+
+  useEffect(() => {
+    if (resetKeyRef.current === resetKey) return;
+
+    resetKeyRef.current = resetKey;
+    cancel();
+    setError(null);
+  }, [resetKey, cancel]);
 
   return {
     phase,

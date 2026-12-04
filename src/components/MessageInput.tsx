@@ -14,7 +14,7 @@ import { insertDictation } from '@/lib/voice/dictation';
 import { useDictation } from '@/lib/voice/useDictation';
 
 const MessageInput = () => {
-  const { loading, sendMessage, images } = useChat();
+  const { loading, sendMessage, images, chatId } = useChat();
 
   const [copilotEnabled, setCopilotEnabled] = useState(false);
   const [message, setMessage] = useState('');
@@ -58,6 +58,7 @@ const MessageInput = () => {
   const pendingCaretRef = useRef<number | null>(null);
 
   const dictation = useDictation({
+    resetKey: chatId ?? 'new',
     onText: (text) => {
       const caret = caretRef.current;
 
