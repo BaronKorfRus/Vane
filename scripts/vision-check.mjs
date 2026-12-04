@@ -16,6 +16,7 @@
  */
 
 import os from 'node:os';
+import http from 'node:http';
 
 /**
  * Адрес приложения. По умолчанию — имя контейнера: standalone-сервер Next
@@ -147,36 +148,53 @@ const hugeBody = (body) =>
   JSON.stringify({ ...body, padding: 'x'.repeat(10 * 1024 * 1024) });
 
 /** Отправка потоком: Content-Length не выставляется, размер неизвестен. */
-const postWithoutLength = async (path, text) => {
-  const chunk = new TextEncoder().encode(text);
+const postWithoutLength = (path, text) =>
+  new Promise((resolve, reject) => {
+    const url = new URL(`${BASE}${path}`);
 
-  const stream = new ReadableStream({
-    start(controller) {
-      // Кусок больше лимита: сервер обязан оборвать чтение сам.
-      controller.enqueue(chunk);
-      controller.close();
-    },
+    const req = http.request(
+      {
+        hostname: url.hostname,
+        port: url.port,
+        path: url.pathname,
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          // Только chunked: без длины сервер узнаёт размер при чтении. Если
+          // объявить длину, ранняя проверка пройдёт по заголовку, и тест
+          // перестанет проверять то, что должен.
+          'transfer-encoding': 'chunked',
+        },
+      },
+      (res) => {
+        const chunks = [];
+
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const body = Buffer.concat(chunks).toString('utf8');
+
+          let json;
+          try {
+            json = JSON.parse(body);
+          } catch {
+            json = null;
+          }
+
+          resolve({ status: res.statusCode, json });
+        });
+      },
+    );
+
+    // Сервер вправе ответить и закрыть соединение, не дочитав тело: это не
+    // ошибка проверки, а ожидаемое поведение. Ответ уже получен выше.
+    req.on('error', (err) => {
+      if (req.res && req.res.statusCode) return;
+      if (err.code === 'EPIPE' || err.code === 'ECONNRESET') return;
+      reject(err);
+    });
+
+    req.end(Buffer.from(text, 'utf8'));
   });
-
-  const res = await fetch(`${BASE}${path}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: stream,
-    // Требует Node: иначе undici добавит Content-Length для потока.
-    duplex: 'half',
-  });
-
-  const body = await res.text();
-  let json;
-
-  try {
-    json = JSON.parse(body);
-  } catch {
-    json = null;
-  }
-
-  return { res, json };
-};
 
 try {
   const { res, json } = await postChat(hugeBody(chatBody(undefined)));
@@ -197,28 +215,28 @@ try {
 }
 
 try {
-  const { res, json } = await postWithoutLength(
+  const { status, json } = await postWithoutLength(
     '/api/chat',
     hugeBody(chatBody(undefined)),
   );
   check(
-    res.status === 413,
+    status === 413,
     'chat: тело 10 МиБ без Content-Length → 413',
-    `status ${res.status}, code ${json?.code ?? '—'}`,
+    `status ${status}, code ${json?.code ?? '—'}`,
   );
 } catch (err) {
   check(false, 'chat: тело 10 МиБ без Content-Length', err.message);
 }
 
 try {
-  const { res } = await postWithoutLength(
+  const { status } = await postWithoutLength(
     '/api/search',
     hugeBody(searchBody(undefined)),
   );
   check(
-    res.status === 413,
+    status === 413,
     'search: тело 10 МиБ без Content-Length → 413',
-    `status ${res.status}`,
+    `status ${status}`,
   );
 } catch (err) {
   check(false, 'search: тело 10 МиБ без Content-Length', err.message);
@@ -228,13 +246,12 @@ try {
 //     бессмысленно: base64 длиннее исходника, поэтому проверяется именно
 //     декодированный размер.
 {
-  // Валидный PNG 1×1, дополненный безвредным хвостом до 2 МиБ + 1 КБ. Хвост
-  // после IEND не мешает чтению размеров, но делает файл большим.
-  const atLimit = Math.ceil((2 * 1024 * 1024) / 3) * 3;
-  const padded = Buffer.concat([
-    Buffer.from(TINY_PNG, 'base64'),
-    Buffer.alloc(Math.max(0, atLimit - Buffer.from(TINY_PNG, 'base64').length), 0),
-  ]);
+  // Валидный PNG 1×1, дополненный безвредным хвостом до 2 МиБ + 64 КиБ. Хвост
+  // после IEND не мешает чтению размеров (IHDR идёт первым), но делает файл
+  // большим — так отказ приходит именно по размеру.
+  const tiny = Buffer.from(TINY_PNG, 'base64');
+  const tooBig = 2 * 1024 * 1024 + 64 * 1024;
+  const padded = Buffer.concat([tiny, Buffer.alloc(tooBig - tiny.length, 0)]);
 
   for (const [path, build] of [
     ['/api/chat', chatBody],
