@@ -113,7 +113,19 @@ export const useImageAttachments = () => {
         .map((item) => item.getAsFile())
         .filter((file): file is File => file !== null);
 
-      if (files.length === 0) return false;
+      if (files.length === 0) {
+        // В буфере был файл, но не PNG/JPEG: молчать нельзя, иначе выглядит,
+        // будто вставка не сработала.
+        const hasUnsupportedFile = Array.from(items).some(
+          (item) => item.kind === 'file',
+        );
+
+        if (hasUnsupportedFile) {
+          toast('Можно прикрепить PNG или JPEG, до трёх штук.');
+        }
+
+        return false;
+      }
 
       const hasText = Array.from(items).some(
         (item) => item.kind === 'string' && item.type === 'text/plain',
