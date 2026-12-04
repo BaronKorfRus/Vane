@@ -34,6 +34,7 @@ let session = 0;
 
 let player: HTMLAudioElement | null = null;
 let controller: AbortController | null = null;
+let objectUrl: string | null = null;
 let unlocked = false;
 
 const publish = (next: SpeechSnapshot) => {
@@ -134,6 +135,11 @@ export const stopSpeech = (): void => {
 
   pausePlayer();
 
+  if (objectUrl) {
+    URL.revokeObjectURL(objectUrl);
+    objectUrl = null;
+  }
+
   if (snapshot !== IDLE) publish(IDLE);
 };
 
@@ -226,7 +232,10 @@ export const speakParagraphs = async (
       if (ticket !== session) return;
 
       controller = null;
-      element.src = URL.createObjectURL(blob);
+
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(blob);
+      element.src = objectUrl;
 
       publish({ key, phase: 'playing', error: null });
 
@@ -234,6 +243,10 @@ export const speakParagraphs = async (
     }
 
     if (ticket !== session) return;
+    if (objectUrl) {
+      URL.revokeObjectURL(objectUrl);
+      objectUrl = null;
+    }
     publish(IDLE);
   } catch (err) {
     if (ticket !== session) return;

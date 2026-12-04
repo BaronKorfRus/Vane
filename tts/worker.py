@@ -126,7 +126,8 @@ def prepare():
 def main():
     if len(sys.argv) > 2 and sys.argv[1] == "--accent":
         accent = load_accent()
-        emit({"accented": accent.process_all(sys.argv[2])})
+        texts = sys.argv[2:]
+        emit({"accented": [accent.process_all(text) for text in texts]})
         return
 
     if len(sys.argv) > 2 and sys.argv[1] == "--synth":

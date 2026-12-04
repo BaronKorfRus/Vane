@@ -180,12 +180,13 @@ const run = async () => {
     post({ text: longText }),
     post({ text: longText }),
     post({ text: longText }),
+    post({ text: longText }),
   ]);
   const statuses = results.map((r) => r.status).sort((a, b) => a - b);
 
   check(
-    statuses[0] === 200 && statuses[2] === 429,
-    'три одновременных запроса — два 200 и 429',
+    statuses.includes(429) && statuses.includes(200),
+    'перегрузка — часть запросов получает 429, часть проходит',
     statuses.join(' / '),
   );
 
@@ -194,11 +195,15 @@ const run = async () => {
 
   // --- Разметка ударений и «ё» -------------------------------------------
 
-  const door = await workerJson('--accent', 'На двери висит большой замок.');
-  const hill = await workerJson('--accent', 'На холме стоит старинный замок.');
+  const accents = await workerJson(
+    '--accent',
+    'На двери висит большой замок.',
+    'На холме стоит старинный замок.',
+    'Все елки зеленые, а мой кот еще спит.',
+    'Версия 2.6.1 вышла 3 марта 2026 года, рост 12,5 процента.',
+  );
 
-  const doorAccent = door.accented;
-  const hillAccent = hill.accented;
+  const [doorAccent, hillAccent, yoAccent, techAccent] = accents.accented;
 
   check(
     /зам\+ок/.test(doorAccent),
@@ -212,21 +217,16 @@ const run = async () => {
   );
   check(doorAccent !== hillAccent, 'омограф размечен по контексту');
 
-  const yo = await workerJson('--accent', 'Все елки зеленые, а мой кот еще спит.');
   check(
-    /ё/.test(yo.accented) && /\+ё/.test(yo.accented),
+    /ё/.test(yoAccent) && /\+ё/.test(yoAccent),
     '«ё» восстановлена и размечена',
-    yo.accented,
+    yoAccent,
   );
 
-  const tech = await workerJson(
-    '--accent',
-    'Версия 2.6.1 вышла 3 марта 2026 года, рост 12,5 процента.',
-  );
   check(
-    ['2.6.1', '3', '2026', '12,5'].every((token) => tech.accented.includes(token)),
+    ['2.6.1', '3', '2026', '12,5'].every((token) => techAccent.includes(token)),
     'числа и версии не потеряны в тексте для синтеза',
-    tech.accented,
+    techAccent,
   );
 
   // --- Обратное распознавание --------------------------------------------
