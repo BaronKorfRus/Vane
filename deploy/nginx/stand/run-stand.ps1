@@ -52,8 +52,9 @@ $text = $text.Replace(
 )
 [System.IO.File]::WriteAllText($teamhubCopy, $text, [System.Text.UTF8Encoding]::new($false))
 
-# Конфиг ждёт `vane:3000` и `frontend:3000` в одной сети — имена совпадают
-# с именами сервисов в docker-compose.yml стенда.
+# Конфиги ждут `vane:3000` и `frontend:3000` по DNS: имена совпадают с
+# именами сервисов в docker-compose.yml стенда. Vane и `frontend` живут в
+# разных сетях, как в утверждённой топологии (выделенная `vane-ingress`).
 $env:TEAMHUB_TLS_DIR = $TlsRoot
 $env:STAND_PORT = "$Port"
 $env:STAND_PORT_HTTP = "$PortHttp"

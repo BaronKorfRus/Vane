@@ -6,6 +6,11 @@
 #   - server-блок Vane из vane.home.arpa.conf;
 #   - сертификаты из %LOCALAPPDATA%\TeamHubTLS\server.
 #
+# Сетевая топология повторяет утверждённую спеку: Vane и Nginx соединены
+# ВЫДЕЛЕННОЙ сетью `vane-ingress`, а TeamHub frontend живёт отдельно.
+# Одинаковых сетей у `vane` и `frontend` нет, поэтому стенд проверяет, что
+# vhost обращается именно к vane, а не к произвольному соседу по сети.
+#
 # Имена сервисов (`vane`, `frontend`) совпадают с боевыми: конфиги ссылаются
 # на них по DNS, поэтому стенд проверяет именно резолвинг имён и
 # проксирование, а не подставленный адрес.
@@ -19,7 +24,7 @@ services:
     volumes:
       - ./stub.mjs:/app/stub.mjs:ro
     networks:
-      - stand_net
+      - ingress_net
 
   frontend:
     image: node:24-alpine
@@ -30,7 +35,7 @@ services:
     volumes:
       - ./stub.mjs:/app/stub.mjs:ro
     networks:
-      - stand_net
+      - teamhub_net
 
   nginx:
     image: nginx:stable-alpine
@@ -46,8 +51,13 @@ services:
       - ./conf.d:/etc/nginx/conf.d:ro
       - ${TEAMHUB_TLS_DIR:?Set TEAMHUB_TLS_DIR}/server:/etc/nginx/tls:ro
     networks:
-      - stand_net
+      - ingress_net
+      - teamhub_net
 
 networks:
-  stand_net:
-    name: vane-stand-net
+  # Выделенная сеть только для Vane и Nginx-прокси.
+  ingress_net:
+    name: vane-stand-ingress
+  # Отдельная сеть TeamHub frontend: Nginx ходит к нему, но Vane там нет.
+  teamhub_net:
+    name: vane-stand-teamhub

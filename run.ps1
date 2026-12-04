@@ -124,7 +124,10 @@ $ErrorActionPreference = $oldErrorAction
 
 $runArgs = @(
     'run', '-d',
-    '-p', "${Port}:3000",
+    # Порт только на loopback Windows-хоста: он нужен для отладки и проверок,
+    # а снаружи Vane публикуется через Nginx. `0.0.0.0` выставил бы приложение
+    # в LAN напрямую, минуя проверку доступа и TLS.
+    '-p', "127.0.0.1:${Port}:3000",
     '-v', "${Volume}:/home/vane/data",
     '-v', "${local}:/etc/searxng/settings.yml:ro",
     '--name', $Name,

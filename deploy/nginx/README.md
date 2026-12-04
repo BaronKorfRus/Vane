@@ -47,31 +47,48 @@
 `docker exec team-int-hub-teamhub-https-1 nginx -s reload`. Это действие
 прерывает текущие соединения на доли секунды; выполнять осознанно.
 
-### 2. Общая Docker-сеть
+### 2. Выделенная ingress-сеть
 
-Vane должен быть виден Nginx по имени `vane:3000`. Сейчас контейнер `vane`
-работает в сети `bridge`, а Nginx TeamHub — в `team-int-hub_app_network`.
-Нужно подключить Vane к сети TeamHub (или создать отдельную сеть только для
-прокси и Vane, как требует спецификация):
+Vane должен быть виден Nginx по имени `vane:3000`. Подключать Vane к общей
+сети TeamHub (`team-int-hub_app_network`) **не нужно и не следует**: там
+работают база, frontend и MCP-сервисы, и по спецификации Vane с прокси
+соединяет отдельная сеть только для этих двух контейнеров.
+
+Создать сеть один раз:
 
 ```powershell
-docker network connect team-int-hub_app_network vane
+docker network create vane-ingress
 ```
 
-Проверка:
+Подключить к ней Nginx TeamHub и Vane:
+
+```powershell
+docker network connect vane-ingress team-int-hub-teamhub-https-1
+docker network connect vane-ingress vane
+```
+
+Проверка разрешения имени из контейнера прокси:
 
 ```powershell
 docker exec team-int-hub-teamhub-https-1 getent hosts vane
 ```
 
-Порт 3000 при этом остаётся опубликованным только на loopback
-(`run.ps1` делает `-p 3300:3000`). Проверить, что наружу он не выставлен:
+Сеть переживает перезапуск контейнеров, но не их пересоздание: после
+`docker rm` контейнер нужно подключить снова. Постоянный вариант — описать
+`vane-ingress` как `external: true` в compose-файлах обоих проектов.
+
+Порт 3000 приложения публикуется только на loopback Windows-хоста — он нужен
+лишь для отладки, снаружи Vane доступен через Nginx:
 
 ```powershell
+.\run.ps1 -Image vane-stage1:1.12.2 -Name vane -Volume vane-data `
+          -UploadsVolume vane-uploads
 docker port vane
 ```
 
-Ожидаемый вывод — привязка к `127.0.0.1`, а не `0.0.0.0`.
+Ожидаемый вывод — привязка к `127.0.0.1`, а не `0.0.0.0`. `run.ps1` делает
+`-p 127.0.0.1:3300:3000`; если контейнер запускался вручную, проверьте, что
+публикация не шире loopback.
 
 ### 3. Виртуальный хост
 
@@ -141,18 +158,25 @@ TeamHub при этом обязан открываться как раньше:
 | `VANE_SHORTCUT_DIR` | Каталог с подписанным `Vane.shortcut` (по умолчанию `$DATA_DIR/data/shortcuts`) |
 | `VANE_INTAKE_ORIGINS` | Дополнительные разрешённые origin через запятую (необязательно) |
 
-Пример запуска:
+Пример проверочной копии — порт только на loopback, отдельная ingress-сеть
+не нужна, если проверяете приложение напрямую:
 
 ```powershell
+$env:VANE_PUBLIC_ORIGIN = 'https://vane.home.arpa'
 .\run.ps1 -Image vane-stage1:1.12.2 -Name vane-check -Volume vane-check-data `
           -Port 3311 -UploadsVolume vane-check-uploads
-docker network connect team-int-hub_app_network vane-check
 ```
 
-Значения `VANE_*` передаются через `-e`; `run.ps1` их пока не пробрасывает,
-поэтому для постоянного контура их нужно добавить в `run.ps1` рядом с
-`FIRECRAWL_*` (это отдельная правка, здесь не делается, чтобы не менять
-поведение рабочего запуска).
+Для проверки через стенд Nginx (см. `stand/run-stand.ps1`) копию подключают
+к выделенной сети, а не к общей сети TeamHub:
+
+```powershell
+docker network connect vane-ingress vane-check
+```
+
+Значения `VANE_*` `run.ps1` пробрасывает в контейнер через `-e` (см. блок
+`VANE_` в `run.ps1`), поэтому их можно задать переменными окружения перед
+запуском.
 
 ## Почему `Vane.shortcut` не лежит в репозитории
 

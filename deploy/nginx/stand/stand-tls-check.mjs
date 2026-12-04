@@ -31,6 +31,18 @@ const { values } = parseArgs({
 
 const ca = values.ca ? fs.readFileSync(values.ca) : undefined;
 
+// Docker-сети стенда: выделенная ingress-сеть для Vane+Nginx и отдельная
+// сеть TeamHub frontend. Проверяются напрямую через docker, потому что
+// топология — часть контракта, а не деталь стенда: Vane не должен оказаться
+// в общей сети TeamHub.
+const STAND_NETWORKS = {
+  ingress: 'vane-stand-ingress',
+  teamhub: 'vane-stand-teamhub',
+  vaneContainer: 'vane-stand-upstream',
+  nginxContainer: 'vane-stand-nginx',
+  frontendContainer: 'teamhub-stand-frontend',
+};
+
 let failures = 0;
 
 const log = (ok, label, detail = '') => {
@@ -82,6 +94,58 @@ const request = ({
     if (body) req.write(body);
     req.end();
   });
+
+// 0. Топология сетей: Vane и Nginx в выделенной ingress-сети, Vane НЕ в
+//    сети TeamHub. Это то, что нельзя проверить HTTPS-запросом: если Vane
+//    случайно окажется в общей сети, всё продолжит работать, но контракт
+//    «отдельная сеть только для прокси и Vane» будет нарушен.
+try {
+  const { execFileSync } = await import('node:child_process');
+
+  const networksOf = (container) =>
+    execFileSync(
+      'docker',
+      [
+        'inspect',
+        container,
+        '--format',
+        '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}',
+      ],
+      { encoding: 'utf8' },
+    )
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+
+  const vaneNets = networksOf(STAND_NETWORKS.vaneContainer);
+  const nginxNets = networksOf(STAND_NETWORKS.nginxContainer);
+  const frontendNets = networksOf(STAND_NETWORKS.frontendContainer);
+
+  log(
+    vaneNets.includes(STAND_NETWORKS.ingress),
+    'vane: attached to dedicated ingress network',
+    vaneNets.join(', '),
+  );
+  log(
+    !vaneNets.includes(STAND_NETWORKS.teamhub),
+    'vane: not attached to TeamHub network',
+    vaneNets.join(', '),
+  );
+  log(
+    nginxNets.includes(STAND_NETWORKS.ingress) &&
+      nginxNets.includes(STAND_NETWORKS.teamhub),
+    'nginx: bridges ingress and TeamHub networks',
+    nginxNets.join(', '),
+  );
+  log(
+    frontendNets.includes(STAND_NETWORKS.teamhub) &&
+      !frontendNets.includes(STAND_NETWORKS.ingress),
+    'frontend: TeamHub only, not reachable from ingress',
+    frontendNets.join(', '),
+  );
+} catch (err) {
+  log(false, 'stand: network topology', err.message);
+}
 
 // 1. Сертификат Vane: цепочка и имя хоста проверяются самим TLS-слоем.
 try {
