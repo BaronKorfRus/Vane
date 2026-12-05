@@ -24,6 +24,7 @@ import {
   type AttachedImage,
 } from '../vision/useImageAttachments';
 import { historyEntriesBefore, shapeOfBlocks } from '../vision/history';
+import { notifyChatsChanged } from '../chats/events';
 import { buildChatRequestBody } from '../vision/chat-request';
 import { describeSendFailure } from '../vision/send-failure';
 
@@ -687,6 +688,7 @@ export const ChatProvider = ({ children }: { children: React.ReactNode }) => {
         }
 
         handledMessageEndRef.current.add(messageId);
+        notifyChatsChanged();
 
         const currentMsg = messagesRef.current.find(
           (msg) => msg.messageId === messageId,

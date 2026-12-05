@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from '@headlessui/react';
 import SettingsButton from './Settings/SettingsButton';
+import RecentChats from './RecentChats';
 
 const VerticalIconContainer = ({ children }: { children: ReactNode }) => {
   return <div className="flex flex-col items-center w-full">{children}</div>;
@@ -104,6 +105,8 @@ const Sidebar = ({ children }: { children: React.ReactNode }) => {
           <SettingsButton />
         </div>
       </div>
+
+      <RecentChats />
 
       <div className="fixed bottom-0 w-full z-50 flex flex-row items-center gap-x-6 bg-light-secondary dark:bg-dark-secondary px-4 py-4 shadow-sm lg:hidden">
         {navLinks.map((link, i) => (

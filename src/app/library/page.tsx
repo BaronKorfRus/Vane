@@ -2,9 +2,17 @@
 
 import DeleteChat from '@/components/DeleteChat';
 import { formatTimeDifference } from '@/lib/utils';
-import { BookOpenText, ClockIcon, FileText, Globe2Icon } from 'lucide-react';
+import { CHATS_CHANGED_EVENT } from '@/lib/chats/events';
+import {
+  BookOpenText,
+  ClockIcon,
+  FileText,
+  Globe2Icon,
+  LoaderCircle,
+  Search,
+} from 'lucide-react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface Chat {
   id: string;
@@ -14,29 +22,170 @@ export interface Chat {
   files: { fileId: string; name: string }[];
 }
 
+type IndexStatus = {
+  state: 'idle' | 'loading' | 'indexing' | 'ready' | 'unavailable';
+  done: number;
+  total: number;
+  model: string;
+};
+
+type HistoryResult = {
+  chatId: string;
+  title: string;
+  createdAt: string;
+  fragment: string;
+  kind: string;
+  match: 'exact' | 'tokens' | 'semantic';
+  similarity?: number;
+};
+
 const Page = () => {
   const [chats, setChats] = useState<Chat[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [query, setQuery] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [results, setResults] = useState<HistoryResult[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [indexStatus, setIndexStatus] = useState<IndexStatus | null>(null);
+  const [statusTick, setStatusTick] = useState(0);
+
+  const searchSeq = useRef(0);
+  const trimmedQuery = query.trim();
+
+  const fetchChats = async () => {
+    const res = await fetch(`/api/chats`, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+      cache: 'no-store',
+    });
+
+    if (!res.ok) return;
+
+    const data = await res.json();
+    setChats(Array.isArray(data.chats) ? data.chats : []);
+  };
+
   useEffect(() => {
-    const fetchChats = async () => {
+    const load = async () => {
       setLoading(true);
-
-      const res = await fetch(`/api/chats`, {
-        method: 'GET',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-
-      const data = await res.json();
-
-      setChats(data.chats);
-      setLoading(false);
+      try {
+        await fetchChats();
+      } finally {
+        setLoading(false);
+      }
     };
 
-    fetchChats();
+    void load();
+
+    const onChanged = () => {
+      void fetchChats();
+    };
+
+    window.addEventListener(CHATS_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(CHATS_CHANGED_EVENT, onChanged);
   }, []);
+
+  // Состояние индекса: опрашивается, пока модель готовит старую историю.
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/chats/search', { cache: 'no-store' });
+        if (!res.ok) return;
+
+        const data = await res.json();
+        if (cancelled) return;
+
+        const status = data.index as IndexStatus;
+        setIndexStatus(status);
+        setStatusTick((tick) => tick + 1);
+
+        if (status.state === 'loading' || status.state === 'indexing') {
+          timer = setTimeout(poll, 1500);
+        }
+      } catch {
+        // Следующая попытка — по действию пользователя.
+      }
+    };
+
+    void poll();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, []);
+
+  // Поиск с задержкой; поздний ответ старого запроса отбрасывается.
+  useEffect(() => {
+    if (trimmedQuery.length === 0) {
+      searchSeq.current += 1;
+      setResults([]);
+      setSearchError(null);
+      setSearching(false);
+      return;
+    }
+
+    const seq = searchSeq.current + 1;
+    searchSeq.current = seq;
+    setSearching(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/chats/search', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: trimmedQuery }),
+        });
+
+        const data = await res.json().catch(() => null);
+
+        if (seq !== searchSeq.current) return;
+
+        if (!res.ok) {
+          setSearchError(
+            typeof data?.message === 'string'
+              ? data.message
+              : 'Не удалось выполнить поиск.',
+          );
+          setResults([]);
+          return;
+        }
+
+        setSearchError(null);
+        setResults(Array.isArray(data.results) ? data.results : []);
+
+        if (data.index) setIndexStatus(data.index);
+      } catch {
+        if (seq !== searchSeq.current) return;
+        setSearchError('Нет связи с Vane. Показана обычная история.');
+        setResults([]);
+      } finally {
+        if (seq === searchSeq.current) setSearching(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timer);
+  }, [trimmedQuery, statusTick]);
+
+  const indexLabel = (() => {
+    if (!indexStatus || indexStatus.state === 'ready') return null;
+
+    if (indexStatus.state === 'unavailable') {
+      return 'Смысловой поиск недоступен: показаны только текстовые совпадения.';
+    }
+
+    if (indexStatus.state === 'loading') {
+      return 'Готовлю смысловой поиск по истории…';
+    }
+
+    return `Смысловой поиск: проиндексировано ${indexStatus.done} из ${indexStatus.total}. Текстовые совпадения уже доступны.`;
+  })();
+
+  const showingSearch = trimmedQuery.length > 0;
 
   return (
     <div>
@@ -62,9 +211,44 @@ const Page = () => {
               <BookOpenText size={14} />
               {loading
                 ? 'Loading…'
-                : `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}`}
+                : showingSearch
+                  ? `${results.length} ${results.length === 1 ? 'chat' : 'chats'}`
+                  : `${chats.length} ${chats.length === 1 ? 'chat' : 'chats'}`}
             </span>
           </div>
+        </div>
+
+        <div className="mt-5 flex flex-col gap-2">
+          <div className="flex items-center gap-2 rounded-xl border border-light-200 dark:border-dark-200 bg-light-secondary dark:bg-dark-secondary px-3 py-2">
+            <Search size={16} className="shrink-0 text-black/40 dark:text-white/40" />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Поиск по истории"
+              aria-label="Поиск по истории"
+              className="w-full bg-transparent text-sm text-black outline-none placeholder:text-black/40 dark:text-white dark:placeholder:text-white/40"
+            />
+            {searching && (
+              <LoaderCircle
+                size={15}
+                className="shrink-0 animate-spin text-sky-500"
+                aria-hidden="true"
+              />
+            )}
+          </div>
+
+          {indexLabel && (
+            <p className="px-1 text-[11px] text-black/50 dark:text-white/50">
+              {indexLabel}
+            </p>
+          )}
+
+          {searchError && (
+            <p className="px-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {searchError}
+            </p>
+          )}
         </div>
       </div>
 
@@ -86,6 +270,58 @@ const Page = () => {
               fill="currentFill"
             />
           </svg>
+        </div>
+      ) : showingSearch ? (
+        <div className="pt-6 pb-28 px-2">
+          {results.length === 0 ? (
+            <div className="flex flex-col items-center justify-center min-h-[50vh] px-2 text-center">
+              <div className="flex items-center justify-center w-12 h-12 rounded-2xl border border-light-200 dark:border-dark-200 bg-light-secondary dark:bg-dark-secondary">
+                <Search className="text-black/70 dark:text-white/70" />
+              </div>
+              <p className="mt-2 text-black/70 dark:text-white/70 text-sm">
+                По запросу «{trimmedQuery}» ничего не найдено.
+              </p>
+              <p className="mt-1 text-black/50 dark:text-white/50 text-xs">
+                Попробуйте точную фразу, код или другие слова.
+              </p>
+            </div>
+          ) : (
+            <div className="rounded-2xl border border-light-200 dark:border-dark-200 overflow-hidden bg-light-primary dark:bg-dark-primary">
+              {results.map((result, index) => (
+                <div
+                  key={result.chatId}
+                  className={
+                    'group flex flex-col gap-2 p-4 hover:bg-light-secondary dark:hover:bg-dark-secondary transition-colors duration-200 ' +
+                    (index !== results.length - 1
+                      ? 'border-b border-light-200 dark:border-dark-200'
+                      : '')
+                  }
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <Link
+                      href={`/c/${result.chatId}`}
+                      className="flex-1 text-black dark:text-white text-base lg:text-lg font-medium leading-snug line-clamp-2 group-hover:text-[#24A0ED] transition duration-200"
+                      title={result.title}
+                    >
+                      {result.title}
+                    </Link>
+                    <span className="shrink-0 rounded-full border border-black/15 px-2 py-0.5 text-[10px] uppercase tracking-wide text-black/50 dark:border-white/20 dark:text-white/50">
+                      {result.match === 'semantic' ? 'по смыслу' : 'точное'}
+                    </span>
+                  </div>
+
+                  <p className="text-sm leading-relaxed text-black/70 dark:text-white/70">
+                    {result.fragment}
+                  </p>
+
+                  <span className="inline-flex items-center gap-1 text-xs text-black/50 dark:text-white/50">
+                    <ClockIcon size={13} />
+                    {formatTimeDifference(new Date(), result.createdAt)} Ago
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : chats.length === 0 ? (
         <div className="flex flex-col items-center justify-center min-h-[70vh] px-2 text-center">
