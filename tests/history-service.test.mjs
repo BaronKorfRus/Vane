@@ -43,13 +43,38 @@ const makeStore = async () => {
       const message = messages.get(key(chatId, messageId));
       message.query = query;
     },
-    async collectDocuments() {
-      return [...chats.values()].flatMap((chat) =>
+    async streamDocuments(pageSize, onBatch) {
+      const docs = [...chats.values()].flatMap((chat) =>
         buildDocuments(
           chat,
           [...messages.values()].filter((m) => m.chatId === chat.id),
         ),
       );
+
+      for (let i = 0; i < docs.length; i += pageSize) {
+        onBatch(docs.slice(i, i + pageSize));
+      }
+    },
+    async getChatsByIds(ids) {
+      return ids.map((id) => chats.get(id)).filter(Boolean);
+    },
+    async streamVectors(model, pageSize, onBatch) {
+      const all = [];
+
+      for (const [keyName, stored] of rows.entries()) {
+        if (!keyName.endsWith(`:${model}`)) continue;
+        for (const row of stored) {
+          all.push({
+            chatId: row.chatId,
+            text: row.text,
+            vector: toFloat(row.vector),
+          });
+        }
+      }
+
+      for (let i = 0; i < all.length; i += pageSize) {
+        onBatch(all.slice(i, i + pageSize));
+      }
     },
     async readChat(chatId) {
       return chats.get(chatId);

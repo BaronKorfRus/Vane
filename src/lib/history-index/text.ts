@@ -374,24 +374,65 @@ export type SearchResult = {
   similarity?: number;
 };
 
-/** Текстовые совпадения: один лучший фрагмент на чат. */
-export const selectTextResults = (
-  query: string,
-  docs: HistoryDocument[],
-  limit = MAX_RESULTS,
-): SearchResult[] => {
-  if (normalizeSearchText(query).length < 2) return [];
+/**
+ * Документ ответа для текстового поиска — весь видимый текст, без ограничения
+ * в 10 фрагментов. Индекс векторов режет длинные ответы, но точная фраза в
+ * хвосте должна находиться.
+ */
+export const answerTextDocument = (
+  chat: IndexableChat,
+  message: IndexableMessage,
+): HistoryDocument | null => {
+  const text = extractVisibleText(message.responseBlocks ?? []);
 
-  const best = new Map<
+  if (text.length === 0) return null;
+
+  return {
+    chatId: chat.id,
+    chatTitle: chat.title.replace(/\s+/g, ' ').trim(),
+    messageId: message.messageId,
+    kind: 'answer',
+    chunk: 0,
+    text,
+    createdAt: message.createdAt,
+    revision: revisionFor('answer', 0, text),
+  };
+};
+
+/**
+ * Накопитель текстовых совпадений.
+ *
+ * История читается страницами: в памяти держится только лучший документ на
+ * чат и не больше `capacity` чатов. Точная фраза ищется по всему видимому
+ * тексту, а не по первым десяти фрагментам.
+ */
+export class TextMatchAccumulator {
+  private readonly best = new Map<
     string,
     { doc: HistoryDocument; scored: ScoredDocument }
   >();
 
-  for (const doc of docs) {
-    const scored = scoreDocument(query, doc);
-    if (!scored) continue;
+  private readonly query: string;
+  private readonly limit: number;
+  private readonly capacity: number;
 
-    const current = best.get(doc.chatId);
+  constructor(query: string, limit = MAX_RESULTS) {
+    this.query = query;
+    this.limit = limit;
+    this.capacity = Math.max(limit * 8, 32);
+  }
+
+  get size(): number {
+    return this.best.size;
+  }
+
+  add(doc: HistoryDocument): void {
+    if (this.query.trim().length < 2) return;
+
+    const scored = scoreDocument(this.query, doc);
+    if (!scored) return;
+
+    const current = this.best.get(doc.chatId);
 
     if (
       !current ||
@@ -399,22 +440,46 @@ export const selectTextResults = (
       (scored.score === current.scored.score &&
         doc.text.length < current.doc.text.length)
     ) {
-      best.set(doc.chatId, { doc, scored });
+      this.best.set(doc.chatId, { doc, scored });
     }
+
+    if (this.best.size > this.capacity) this.prune();
   }
 
-  return [...best.values()]
-    .sort((a, b) => b.scored.score - a.scored.score)
-    .slice(0, limit)
-    .map(({ doc, scored }) => ({
-      chatId: doc.chatId,
-      title: doc.chatTitle,
-      createdAt: doc.createdAt,
-      fragment: pickFragment(doc.text, query),
-      kind: doc.kind,
-      match: scored.exact ? 'exact' : 'tokens',
-      score: scored.score,
-    }));
+  results(): SearchResult[] {
+    return [...this.best.values()]
+      .sort((a, b) => b.scored.score - a.scored.score)
+      .slice(0, this.limit)
+      .map(({ doc, scored }) => ({
+        chatId: doc.chatId,
+        title: doc.chatTitle,
+        createdAt: doc.createdAt,
+        fragment: pickFragment(doc.text, this.query),
+        kind: doc.kind,
+        match: scored.exact ? 'exact' : 'tokens',
+        score: scored.score,
+      }));
+  }
+
+  private prune(): void {
+    const kept = [...this.best.entries()]
+      .sort((a, b) => b[1].scored.score - a[1].scored.score)
+      .slice(0, this.capacity);
+
+    this.best.clear();
+    for (const [chatId, value] of kept) this.best.set(chatId, value);
+  }
+}
+
+/** Текстовые совпадения: один лучший фрагмент на чат. */
+export const selectTextResults = (
+  query: string,
+  docs: HistoryDocument[],
+  limit = MAX_RESULTS,
+): SearchResult[] => {
+  const accumulator = new TextMatchAccumulator(query, limit);
+  for (const doc of docs) accumulator.add(doc);
+  return accumulator.results();
 };
 
 export type SemanticCandidate = {

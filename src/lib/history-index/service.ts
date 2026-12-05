@@ -9,7 +9,7 @@
 import {
   buildDocuments,
   combineResults,
-  selectTextResults,
+  TextMatchAccumulator,
   type HistoryDocument,
   type IndexableChat,
   type IndexableMessage,
@@ -20,7 +20,16 @@ import { HISTORY_MODEL_DIMENSIONS } from './model';
 import type { NewRow, StoredRow, StoredVector } from './store';
 
 export type HistoryStoreLike = {
-  collectDocuments(): Promise<HistoryDocument[]>;
+  streamDocuments(
+    pageSize: number,
+    onBatch: (documents: HistoryDocument[]) => void,
+  ): Promise<void>;
+  getChatsByIds(ids: string[]): Promise<IndexableChat[]>;
+  streamVectors(
+    model: string,
+    pageSize: number,
+    onBatch: (rows: StoredVector[]) => void,
+  ): Promise<void>;
   readChat(chatId: string): Promise<IndexableChat | undefined>;
   readMessage(
     chatId: string,
@@ -46,7 +55,6 @@ export type HistoryStoreLike = {
     model: string,
   ): Promise<void>;
   deleteChatRows(chatId: string): Promise<void>;
-  getCurrentVectors(model: string): Promise<StoredVector[]>;
   countTargets(model: string): Promise<{ total: number; indexed: number }>;
 };
 
@@ -170,33 +178,47 @@ export class HistoryIndexService {
   }> {
     this.ensureStarted();
 
-    const documents = await this.store.collectDocuments();
-    const textResults = selectTextResults(query, documents);
+    // Текст: страницы по всей истории, в памяти — лучший документ на чат.
+    const accumulator = new TextMatchAccumulator(query);
+    await this.store.streamDocuments(200, (documents) => {
+      for (const document of documents) accumulator.add(document);
+    });
+    const textResults = accumulator.results();
 
     let semantic: SemanticCandidate[] = [];
 
     if (this.state === 'indexing' || this.state === 'ready') {
       try {
         const vector = await this.enqueue(() => this.embedQuery(query));
-        const rows = await this.store.getCurrentVectors(this.modelKey);
-        const chats = await this.store.listChats(1000, 0);
-        const chatMap = new Map(chats.map((chat) => [chat.id, chat]));
 
         const best = new Map<
           string,
           { similarity: number; text: string }
         >();
 
-        for (const row of rows) {
-          const similarity = dot(vector, row.vector);
-          const current = best.get(row.chatId);
+        await this.store.streamVectors(this.modelKey, 500, (rows) => {
+          for (const row of rows) {
+            const similarity = dot(vector, row.vector);
+            const current = best.get(row.chatId);
 
-          if (!current || similarity > current.similarity) {
-            best.set(row.chatId, { similarity, text: row.text });
+            if (!current || similarity > current.similarity) {
+              best.set(row.chatId, { similarity, text: row.text });
+            }
           }
-        }
+        });
 
-        semantic = [...best.entries()].map(([chatId, value]) => {
+        // Метаданные только для верхних кандидатов: старые чаты не теряют
+        // заголовок из-за лимита в 1000 строк.
+        const ranked = [...best.entries()]
+          .sort((a, b) => b[1].similarity - a[1].similarity)
+          .slice(0, 50);
+
+        const chats = await this.store.getChatsByIds(
+          ranked.map(([chatId]) => chatId),
+        );
+        const chatMap = new Map(chats.map((chat) => [chat.id, chat]));
+
+        semantic = ranked.map(([chatId, value]) => {
           const chat = chatMap.get(chatId);
 
           return {

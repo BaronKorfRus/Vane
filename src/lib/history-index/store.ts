@@ -5,11 +5,13 @@
  * Все записи одного сообщения заменяются одной транзакцией, удаление чата
  * убирает его векторы в той же транзакции, что и сам чат.
  */
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
 import db from '@/lib/db';
 import { chats, messages, chatEmbeddings } from '@/lib/db/schema';
 import {
+  answerTextDocument,
   buildDocuments,
+  revisionFor,
   type HistoryDocument,
   type IndexableChat,
   type IndexableMessage,
@@ -64,6 +66,131 @@ const toVector = (buffer: Buffer): Float32Array => {
     new Float32Array(buffer.buffer, buffer.byteOffset, buffer.byteLength / 4),
   );
   return copy;
+};
+
+/** Метаданные только запрошенных чатов: без чтения всей таблицы. */
+export const getChatsByIds = async (
+  ids: string[],
+): Promise<IndexableChat[]> => {
+  if (ids.length === 0) return [];
+
+  const rows = await db.query.chats.findMany({
+    where: inArray(chats.id, ids),
+  });
+
+  return rows.map(toChat);
+};
+
+/**
+ * Обойти историю страницами для текстового поиска.
+ *
+ * Старые чаты и сообщения не обрезаются: страницы идут по возрастанию id,
+ * в памяти остаётся только текущая страница. Ответы передаются целиком, без
+ * ограничения в десять фрагментов, поэтому точная фраза в хвосте находится.
+ */
+export const streamDocuments = async (
+  pageSize: number,
+  onBatch: (documents: HistoryDocument[]) => void,
+): Promise<void> => {
+  let lastChatId = '';
+
+  for (;;) {
+    const rows = await db.query.chats.findMany({
+      where: lastChatId ? gt(chats.id, lastChatId) : undefined,
+      orderBy: asc(chats.id),
+      limit: pageSize,
+    });
+
+    if (rows.length === 0) break;
+
+    const documents = rows.flatMap((row) =>
+      buildDocuments(toChat(row), []),
+    );
+
+    if (documents.length > 0) onBatch(documents);
+    lastChatId = rows[rows.length - 1].id;
+  }
+
+  let lastMessageId = 0;
+
+  for (;;) {
+    const rows = await db.query.messages.findMany({
+      where: gt(messages.id, lastMessageId),
+      orderBy: asc(messages.id),
+      limit: pageSize,
+    });
+
+    if (rows.length === 0) break;
+
+    const chatRows = await getChatsByIds([
+      ...new Set(rows.map((row) => row.chatId)),
+    ]);
+    const chatMap = new Map(chatRows.map((chat) => [chat.id, chat]));
+
+    const documents: HistoryDocument[] = [];
+
+    for (const row of rows) {
+      const chat = chatMap.get(row.chatId);
+      if (!chat) continue;
+
+      const message = toMessage(row);
+      const query = message.query.replace(/\s+/g, ' ').trim();
+
+      if (query.length > 0) {
+        documents.push({
+          chatId: chat.id,
+          chatTitle: chat.title,
+          messageId: message.messageId,
+          kind: 'query',
+          chunk: 0,
+          text: query,
+          createdAt: message.createdAt,
+          revision: revisionFor('query', 0, query),
+        });
+      }
+
+      const answer = answerTextDocument(chat, message);
+      if (answer) documents.push(answer);
+    }
+
+    if (documents.length > 0) onBatch(documents);
+    lastMessageId = rows[rows.length - 1].id;
+  }
+};
+
+/** Векторы текущей модели страницами: без лимита в 20 000 строк. */
+export const streamVectors = async (
+  model: string,
+  pageSize: number,
+  onBatch: (rows: StoredVector[]) => void,
+): Promise<void> => {
+  let lastId = 0;
+
+  for (;;) {
+    const rows = await db
+      .select({
+        id: chatEmbeddings.id,
+        chatId: chatEmbeddings.chatId,
+        text: chatEmbeddings.text,
+        vector: chatEmbeddings.vector,
+      })
+      .from(chatEmbeddings)
+      .where(and(eq(chatEmbeddings.model, model), gt(chatEmbeddings.id, lastId)))
+      .orderBy(asc(chatEmbeddings.id))
+      .limit(pageSize);
+
+    if (rows.length === 0) break;
+
+    onBatch(
+      rows.map((row) => ({
+        chatId: row.chatId,
+        text: row.text,
+        vector: toVector(row.vector),
+      })),
+    );
+
+    lastId = rows[rows.length - 1].id;
+  }
 };
 
 /** Документы всей истории для текстового поиска. */

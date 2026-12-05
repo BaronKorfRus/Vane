@@ -289,3 +289,59 @@ test('пустой запрос не даёт результатов', async () 
 
   assert.deepEqual(selectTextResults('   ', []), []);
 });
+
+test('точная фраза в хвосте длинного ответа находится без лимита фрагментов', async () => {
+  const { answerTextDocument, buildDocuments, scoreDocument } = await load();
+
+  const long = `${'Начало. '.repeat(1200)}Секретный код 9.9.9-legacy в самом конце.`;
+
+  const chat = { id: 'c', title: 'Длинный ответ', createdAt: '2026-01-01' };
+  const message = {
+    chatId: 'c',
+    messageId: 'm',
+    query: 'длинный вопрос',
+    responseBlocks: [{ id: 'b', type: 'text', data: long }],
+    createdAt: '2026-01-01T10:00:00.000Z',
+  };
+
+  // Индекс векторов режет ответ на 10 фрагментов...
+  const indexed = buildDocuments(chat, [message]).filter(
+    (doc) => doc.kind === 'answer',
+  );
+  assert.equal(indexed.length, 10);
+  assert.equal(
+    indexed.some((doc) => doc.text.includes('9.9.9-legacy')),
+    false,
+  );
+
+  // ...а текстовый документ содержит весь ответ и находит хвост.
+  const full = answerTextDocument(chat, message);
+  assert.ok(full);
+  const scored = scoreDocument('9.9.9-legacy', full);
+  assert.ok(scored?.exact);
+});
+
+test('накопитель ограничен и хранит лучший документ на чат', async () => {
+  const { TextMatchAccumulator } = await load();
+
+  const accumulator = new TextMatchAccumulator('общий вопрос', 3);
+
+  for (let i = 0; i < 100; i++) {
+    accumulator.add({
+      chatId: `c${i}`,
+      chatTitle: `Чат ${i}`,
+      messageId: `m${i}`,
+      kind: 'answer',
+      chunk: 0,
+      text: i === 7 ? 'общий вопрос целиком' : `общий вопрос, вариант ${i}`,
+      createdAt: '2026-01-01',
+      revision: 'r',
+    });
+  }
+
+  assert.ok(accumulator.size <= 32, `в памяти ${accumulator.size} чатов`);
+
+  const results = accumulator.results();
+  assert.equal(results.length, 3);
+  assert.equal(results[0].chatId, 'c7');
+});

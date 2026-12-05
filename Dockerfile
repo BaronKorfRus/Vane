@@ -176,6 +176,8 @@ COPY scripts/transcribe-check.mjs ./transcribe-check.mjs
 COPY scripts/tts-check.mjs ./tts-check.mjs
 # Проверка недавних чатов и гибридного поиска по истории.
 COPY scripts/history-check.mjs ./history-check.mjs
+# Проверка старых записей за пределами лимитов этапа 5.
+COPY scripts/history-large-check.mjs ./history-large-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
