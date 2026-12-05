@@ -103,6 +103,14 @@ export const createDbMessageStore = async (): Promise<MessageStore> => {
           ),
         )
         .execute();
+
+      // Ответ и все последующие сообщения заменены: старые векторы этого чата
+      // больше не соответствуют истории и удаляются вместе с ней.
+      void import('@/lib/history-index/singleton')
+        .then(({ scheduleReindexChat }) => scheduleReindexChat(chatId))
+        .catch((err) =>
+          console.error('History reindex after rewrite failed:', err),
+        );
     },
 
     readBlocks: async (chatId, messageId) => {
@@ -155,6 +163,14 @@ export const createDbMessageStore = async (): Promise<MessageStore> => {
           ),
         )
         .execute();
+
+      // Индекс обновляется в фоне: ответ уже отдан клиенту, задерживать его
+      // расчётом вектора нельзя.
+      void import('@/lib/history-index/singleton')
+        .then(({ scheduleIndexMessage }) =>
+          scheduleIndexMessage(chatId, messageId),
+        )
+        .catch((err) => console.error('History index update failed:', err));
     },
   };
 };

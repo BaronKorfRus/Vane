@@ -86,6 +86,28 @@ USER root
 
 WORKDIR /home/vane
 
+# --- Смысловой поиск по истории: локальные веса E5 ---
+# Ставится до копирования приложения: веса меняются редко, а сборка — часто.
+# Ревизия и контрольные суммы закреплены в src/lib/history-index/models.lock.json.
+RUN mkdir -p /opt/vane-models/e5/onnx \
+    && curl -fL --retry 3 --max-time 900 -o /opt/vane-models/e5/config.json \
+       https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/config.json \
+    && curl -fL --retry 3 --max-time 900 -o /opt/vane-models/e5/tokenizer.json \
+       https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer.json \
+    && curl -fL --retry 3 --max-time 900 -o /opt/vane-models/e5/tokenizer_config.json \
+       https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/tokenizer_config.json \
+    && curl -fL --retry 3 --max-time 900 -o /opt/vane-models/e5/special_tokens_map.json \
+       https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/special_tokens_map.json \
+    && curl -fL --retry 3 --max-time 1800 -o /opt/vane-models/e5/onnx/model_quantized.onnx \
+       https://huggingface.co/Xenova/multilingual-e5-small/resolve/761b726dd34fb83930e26aab4e9ac3899aa1fa78/onnx/model_quantized.onnx \
+    && echo "cb99455288675345e1a4f411438d5d0adbba5fbd3a67ea4fb03c015433b996c1  /opt/vane-models/e5/config.json" | sha256sum -c - \
+    && echo "0b44a9d7b51c3c62626640cda0e2c2f70fdacdc25bbbd68038369d14ebdf4c39  /opt/vane-models/e5/tokenizer.json" | sha256sum -c - \
+    && echo "a1d6bc8734a6f635dc158508bef000f8e2e5a759c7d92f984b2c86e5ff53425b  /opt/vane-models/e5/tokenizer_config.json" | sha256sum -c - \
+    && echo "d05497f1da52c5e09554c0cd874037a083e1dc1b9cfd48034d1c717f1afc07a7  /opt/vane-models/e5/special_tokens_map.json" | sha256sum -c - \
+    && echo "f80102d3f2a1229f387d3c81909990d8945513e347b0eab049f7de3c6f98c193  /opt/vane-models/e5/onnx/model_quantized.onnx" | sha256sum -c -
+
+ENV HISTORY_INDEX_MODEL_DIR=/opt/vane-models
+
 # --- Локальная озвучка: Silero v5 CIS base + RUAccent ---
 # Ставится ДО копирования приложения: torch и веса меняются редко, а сборка
 # приложения — на каждой правке. Сеть нужна только здесь; в рантайме веса

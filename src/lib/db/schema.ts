@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { text, integer, sqliteTable } from 'drizzle-orm/sqlite-core';
+import { text, integer, sqliteTable, blob } from 'drizzle-orm/sqlite-core';
 import { Block } from '../types';
 import { SearchSources } from '../agents/search/types';
 
@@ -35,4 +35,26 @@ export const chats = sqliteTable('chats', {
   files: text('files', { mode: 'json' })
     .$type<DBFile[]>()
     .default(sql`'[]'`),
+});
+
+/**
+ * Векторы поиска по истории.
+ *
+ * `messageId` пустой для заголовка чата; `kind` — title/query/answer.
+ * `revision` — хеш текста: перед записью считается заново, чтобы не
+ * сохранить устаревший вектор. `model` позволяет перестроить индекс при
+ * смене модели, не удаляя старые строки заранее.
+ */
+export const chatEmbeddings = sqliteTable('chat_embeddings', {
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  chatId: text('chatId').notNull(),
+  messageId: text('messageId').notNull(),
+  kind: text('kind').notNull(),
+  chunk: integer('chunk').notNull(),
+  text: text('text').notNull(),
+  revision: text('revision').notNull(),
+  model: text('model').notNull(),
+  dim: integer('dim').notNull(),
+  vector: blob('vector', { mode: 'buffer' }).notNull(),
+  updatedAt: text('updatedAt').notNull(),
 });

@@ -1,5 +1,6 @@
 import db from '@/lib/db';
 import { chats, messages } from '@/lib/db/schema';
+import { deleteChatWithVectors } from '@/lib/history-index/store';
 import { eq } from 'drizzle-orm';
 
 export const GET = async (
@@ -52,8 +53,10 @@ export const DELETE = async (
       return Response.json({ message: 'Chat not found' }, { status: 404 });
     }
 
-    await db.delete(chats).where(eq(chats.id, id)).execute();
-    await db.delete(messages).where(eq(messages.chatId, id)).execute();
+    // Векторы истории удаляются в той же транзакции, что чат и сообщения:
+    // иначе после удаления остались бы результаты поиска по несуществующему
+    // чату.
+    await deleteChatWithVectors(id);
 
     return Response.json(
       { message: 'Chat deleted successfully' },
