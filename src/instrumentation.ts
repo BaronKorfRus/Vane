@@ -1,19 +1,24 @@
-/**
- * Запуск фоновой индексации истории при старте сервера.
- *
- * Next вызывает `register` один раз на процесс. Индексация идёт порциями и не
- * блокирует запуск: текстовый поиск доступен сразу, смысловой — по мере
- * готовности.
- */
-export async function register(): Promise<void> {
-  if (process.env.NEXT_RUNTIME !== 'nodejs') return;
+export const register = async () => {
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    try {
+      console.log('Running database migrations...');
+      await import('./lib/db/migrate');
+      console.log('Database migrations completed successfully');
+    } catch (error) {
+      console.error('Failed to run database migrations:', error);
+    }
 
-  try {
-    const { startHistoryIndex } = await import(
-      '@/lib/history-index/singleton'
-    );
-    startHistoryIndex();
-  } catch (err) {
-    console.error('History index failed to start:', err);
+    await import('./lib/config/index');
+
+    // Фоновая индексация истории: не блокирует запуск, текстовый поиск
+    // доступен сразу, смысловой — по мере готовности.
+    try {
+      const { startHistoryIndex } = await import(
+        './lib/history-index/singleton'
+      );
+      startHistoryIndex();
+    } catch (error) {
+      console.error('Failed to start history index:', error);
+    }
   }
-}
+};
