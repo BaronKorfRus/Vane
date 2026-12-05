@@ -174,6 +174,8 @@ COPY scripts/chat-vision-check.mjs ./chat-vision-check.mjs
 COPY scripts/transcribe-check.mjs ./transcribe-check.mjs
 # Проверка локальной озвучки: WAV, лимиты, омографы и офлайн-синтез.
 COPY scripts/tts-check.mjs ./tts-check.mjs
+# Проверка недавних чатов и гибридного поиска по истории.
+COPY scripts/history-check.mjs ./history-check.mjs
 
 RUN echo "searxng ALL=(ALL) NOPASSWD: ALL" >> /etc/sudoers
 
