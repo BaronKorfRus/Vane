@@ -271,29 +271,52 @@ const verify = async () => {
     'лимит недавних чатов соблюдается',
     recentIds.join(', '),
   );
-  check(
-    recentIds[0] === 's5-mic' &&
-      recentIds[1] === 's5-castle' &&
-      recentIds[2] === 's5-release',
-    'порядок по времени последнего запроса',
-    recentIds.join(', '),
-  );
+  {
+    const db = openDb();
+    let expected;
+    try {
+      expected = db
+        .prepare(
+          `SELECT c.id FROM chats c
+           LEFT JOIN (SELECT chatId, max(createdAt) AS lastAt FROM messages GROUP BY chatId) m
+             ON m.chatId = c.id
+           ORDER BY coalesce(m.lastAt, c.createdAt) DESC
+           LIMIT 3`,
+        )
+        .all()
+        .map((row) => row.id);
+    } finally {
+      db.close();
+    }
+
+    check(
+      recentIds.join(',') === expected.join(','),
+      'порядок по времени последнего запроса',
+      `${recentIds.join(', ')} (ожидалось ${expected.join(', ')})`,
+    );
+  }
 
   // Уточнение в старом чате поднимает его наверх.
   {
     const db = openDb();
     try {
-      db.prepare(
-        'INSERT INTO messages (messageId, chatId, backendId, query, createdAt, responseBlocks, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
-      ).run(
-        's5-keyboard-2',
-        's5-keyboard',
-        'history-check',
-        'Ещё одно уточнение',
-        '2026-01-11T08:00:00.000Z',
-        JSON.stringify([{ id: 's5-keyboard-2-text', type: 'text', data: 'Ответ.' }]),
-        'completed',
-      );
+      const exists = db
+        .prepare('SELECT 1 FROM messages WHERE messageId = ?')
+        .get('s5-keyboard-2');
+
+      if (!exists) {
+        db.prepare(
+          'INSERT INTO messages (messageId, chatId, backendId, query, createdAt, responseBlocks, status) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        ).run(
+          's5-keyboard-2',
+          's5-keyboard',
+          'history-check',
+          'Ещё одно уточнение',
+          '2026-01-11T08:00:00.000Z',
+          JSON.stringify([{ id: 's5-keyboard-2-text', type: 'text', data: 'Ответ.' }]),
+          'completed',
+        );
+      }
     } finally {
       db.close();
     }
