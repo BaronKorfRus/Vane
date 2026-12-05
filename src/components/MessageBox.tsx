@@ -72,8 +72,10 @@ const MessageBox = ({
 
   const hasContent = section.parsedTextBlocks.length > 0;
 
-  // Локальная озвучка: один общий плеер, состояние по идентификатору ответа.
-  const speech = useLocalSpeech(section.message.messageId, speechMessage);
+  // Локальная озвучка: один общий плеер, состояние по позиции ответа.
+  // Не по messageId: при сохранении нового чата сервер заменяет локальный id,
+  // и кнопка перестала бы узнавать уже играющий ответ.
+  const speech = useLocalSpeech(`message-${sectionIndex}`, speechMessage);
   const speaking = speech.active && speech.phase !== 'idle';
 
   const markdownOverrides: MarkdownToJSX.Options = {
