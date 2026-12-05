@@ -2,10 +2,8 @@ import { cn } from '@/lib/utils';
 import { ArrowUp } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
-import AttachSmall from './MessageInputActions/AttachSmall';
-import ImageAttach, {
-  ImageAttachments,
-} from './MessageInputActions/ImageAttach';
+import AttachmentMenu from './MessageInputActions/AttachmentMenu';
+import { ImageAttachments } from './MessageInputActions/ImageAttach';
 import DictationButton, {
   DictationError,
 } from './MessageInputActions/DictationButton';
@@ -140,8 +138,7 @@ const MessageInput = () => {
       )}
     >
       <ImageAttachments />
-      {mode === 'single' && <AttachSmall />}
-      {mode === 'single' && <ImageAttach />}
+      {mode === 'single' && <AttachmentMenu variant="compact" />}
       {mode === 'single' && <DictationButton dictation={dictation} />}
       <TextareaAutosize
         ref={inputRef}
@@ -167,8 +164,7 @@ const MessageInput = () => {
       {mode === 'multi' && (
         <div className="flex flex-row items-center justify-between w-full pt-2">
           <div className="flex flex-row items-center space-x-1">
-            <AttachSmall />
-            <ImageAttach />
+            <AttachmentMenu variant="compact" />
             <DictationButton dictation={dictation} />
           </div>
           <button

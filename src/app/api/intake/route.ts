@@ -21,6 +21,7 @@ import {
   type IntakeKind,
 } from '@/lib/intake/sniff';
 import { purgeExpiredIntakes, saveIntake } from '@/lib/intake/store';
+import { INTAKE_HELP_PATH } from '@/lib/intake/help';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -40,6 +41,45 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
       ...headers,
     },
   });
+
+/**
+ * Абсолютный адрес для команды «Поделиться».
+ *
+ * Основа — настроенный `VANE_PUBLIC_ORIGIN`; если он пуст, берём origin самого
+ * запроса (за Nginx это `X-Forwarded-*`). Команда должна получить готовый
+ * адрес и открыть его как есть: склейка `origin + путь` в самой команде —
+ * источник прошлой ошибки, когда открывалась главная без черновика.
+ */
+const absoluteUrl = (req: Request, pathname: string): string => {
+  const configured = publicOrigin();
+  if (configured) return `${configured}${pathname}`;
+
+  const host =
+    req.headers.get('x-forwarded-host') ?? req.headers.get('host') ?? '';
+  const proto = (
+    req.headers.get('x-forwarded-proto') ??
+    new URL(req.url).protocol.replace(':', '')
+  )
+    .trim()
+    .toLowerCase();
+
+  return host ? `${proto}://${host}${pathname}` : pathname;
+};
+
+/**
+ * Ошибка импорта: короткое сообщение и куда идти дальше.
+ *
+ * `openUrl` указывает на страницу помощи: команда открывает его, когда
+ * черновик не создан, поэтому пользователь видит инструкцию, а не пустую
+ * главную страницу. Страница статическая и токена не содержит.
+ */
+const failure = (req: Request, message: string, status: number) => {
+  const help = absoluteUrl(req, INTAKE_HELP_PATH);
+  return json(
+    { ok: false, message, helpUrl: help, openUrl: help },
+    status,
+  );
+};
 
 /**
  * Импорт вложения с iPhone: один M4A или до трёх PNG/JPEG.
@@ -69,7 +109,13 @@ export const POST = async (req: Request) => {
   }
 
   if (raw.length === 0) {
-    return json({ message: 'Empty body' }, 400);
+    // Тело пустое — обычно повторный запуск команды, когда вложение уже
+    // отправлено. Отвечаем не голым 400, а текстом и адресом справки.
+    return failure(
+      req,
+      'Вложение не пришло: команда получила пустой файл. Поделитесь файлом из «Фото» или «Файлов» ещё раз.',
+      400,
+    );
   }
 
   const contentType = req.headers.get('content-type') ?? '';
@@ -79,7 +125,11 @@ export const POST = async (req: Request) => {
     const boundary = multipartBoundary(contentType);
     const parsed = boundary ? parseMultipart(raw, boundary) : null;
     if (!parsed) {
-      return json({ message: 'Malformed multipart body' }, 400);
+      return failure(
+        req,
+        'Не удалось прочитать вложение из «Поделиться». Поделитесь файлом ещё раз; если ошибка повторяется — откройте справку.',
+        400,
+      );
     }
 
     // В multipart попадают и обычные текстовые поля формы (например, имя
@@ -94,11 +144,20 @@ export const POST = async (req: Request) => {
     // Shortcuts умеет отправлять тело файла напрямую, без multipart.
     parts = [{ data: raw }];
   } else {
-    return json({ message: 'Unsupported content type' }, 415);
+    return failure(
+      req,
+      `Команда отправила файл с типом «${contentType || 'без типа'}». Vane принимает изображения PNG/JPEG и аудио M4A; откройте справку по установке команды.`,
+      415,
+    );
   }
 
   if (parts.length === 0) {
-    return json({ message: 'No files in request' }, 400);
+    // Текстовые поля пришли, а файла нет: команда не передала вложение.
+    return failure(
+      req,
+      'В запросе нет файла: команда «Поделиться» не передала вложение. Проверьте, что файл выбран в команде, и повторите.',
+      400,
+    );
   }
 
   const images: Accepted[] = [];
@@ -144,11 +203,19 @@ export const POST = async (req: Request) => {
 
     if (isImageKind(kind)) {
       if (!looksLikeDecodableImage(part.data, kind)) {
-        return json({ message: 'Image is not decodable' }, 415);
+        return failure(
+          req,
+          'Изображение не читается: файл повреждён или это не PNG/JPEG. Поделитесь скриншотом ещё раз.',
+          415,
+        );
       }
       const dims = imageDimensions(part.data, kind);
       if (!dims) {
-        return json({ message: 'Cannot read image dimensions' }, 415);
+        return failure(
+          req,
+          'Не удалось определить размер изображения. Поделитесь скриншотом ещё раз.',
+          415,
+        );
       }
       images.push({ kind, buffer: part.data, ...dims });
     } else {
@@ -185,6 +252,7 @@ export const POST = async (req: Request) => {
     }
 
     return json({
+      ok: true,
       token: result.meta.token,
       expiresAt: new Date(result.meta.expiresAt).toISOString(),
       items: result.meta.items.map((item) => ({
@@ -194,13 +262,12 @@ export const POST = async (req: Request) => {
         width: item.width,
         height: item.height,
       })),
-      // Относительный путь для браузера и абсолютный URL для Shortcuts:
-      // команда открывает страницу черновика в Safari, поэтому ей нужен
-      // полный адрес, собранный из настроенного HTTPS-origin.
+      // Относительный путь для браузера и абсолютный адрес для команды.
+      // `openUrl` — единственное поле, которое открывает Shortcuts: это
+      // готовый абсолютный адрес, склеивать его с origin в команде не нужно.
       draftPath: `/drafts/${result.meta.token}`,
-      draftUrl: publicOrigin()
-        ? `${publicOrigin()}/drafts/${result.meta.token}`
-        : null,
+      openUrl: absoluteUrl(req, `/drafts/${result.meta.token}`),
+      draftUrl: absoluteUrl(req, `/drafts/${result.meta.token}`),
     });
   } catch (err) {
     console.error('Intake save failed:', err);

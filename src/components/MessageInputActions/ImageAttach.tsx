@@ -1,72 +1,19 @@
 'use client';
 
-import { ImagePlus, LoaderCircle, X } from 'lucide-react';
-import { useRef } from 'react';
-import { cn } from '@/lib/utils';
+import { X } from 'lucide-react';
 import { useChat } from '@/lib/hooks/useChat';
 
 /**
- * Прикрепление изображений к сообщению.
+ * Превью прикреплённых изображений.
  *
- * Одна кнопка на оба поля ввода: файл выбирается диалогом или вставляется
- * `Ctrl+V`/`Cmd+V` (обработчик вставки живёт на уровне документа, поэтому
- * работает и без фокуса в поле). Документы идут прежним путём в `/api/uploads`
- * и здесь не участвуют.
+ * Кнопка выбора изображения переехала в общее меню вложений
+ * (`AttachmentMenu`): отдельный контрол рядом с меню читался как второе место
+ * для того же действия. Здесь остаётся только то, что меню не должно
+ * раздувать, — сами превью, удаление и предупреждение о внешней модели.
  *
- * Рядом с превью сказано, что изображение распознаётся внешним провайдером:
- * отправка скриншота в чужую модель — не очевидная вещь, о ней надо
- * предупредить до отправки.
+ * Вставка `Ctrl+V`/`Cmd+V` и уменьшение изображений не изменились: они живут
+ * в `useImageAttachments`, а меню и черновик пользуются одним и тем же хуком.
  */
-const ImageAttach = ({ compact = false }: { compact?: boolean }) => {
-  const { images, imagesLoading, addImages, maxImages } = useChat();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-
-  if (imagesLoading) {
-    return (
-      <div className="flex items-center justify-center p-2">
-        <LoaderCircle size={16} className="animate-spin text-sky-500" />
-      </div>
-    );
-  }
-
-  return (
-    <>
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={images.length >= maxImages}
-        title={
-          images.length >= maxImages
-            ? `Не больше ${maxImages} изображений`
-            : 'Прикрепить изображение (PNG или JPEG)'
-        }
-        aria-label="Прикрепить изображение"
-        className={cn(
-          'flex items-center justify-center rounded-lg p-2 text-black/50 transition duration-200 hover:bg-light-200 hover:text-black disabled:opacity-40 dark:text-white/50 dark:hover:bg-dark-200 dark:hover:text-white',
-          compact && 'rounded-xl p-1',
-        )}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/png,image/jpeg"
-          multiple
-          hidden
-          onChange={async (event) => {
-            const files = event.target.files;
-            if (!files?.length) return;
-            await addImages(files);
-            // Сброс, чтобы выбор того же файла снова сработал.
-            event.target.value = '';
-          }}
-        />
-        <ImagePlus size={compact ? 20 : 16} />
-      </button>
-    </>
-  );
-};
-
-/** Превью прикреплённых изображений с удалением и пояснением о провайдере. */
 export const ImageAttachments = () => {
   const { images, removeImage, maxImages } = useChat();
 
@@ -109,4 +56,4 @@ export const ImageAttachments = () => {
   );
 };
 
-export default ImageAttach;
+export default ImageAttachments;

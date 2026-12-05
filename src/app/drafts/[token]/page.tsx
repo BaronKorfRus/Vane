@@ -289,9 +289,17 @@ const DraftPage = () => {
     return (
       <div className="mx-auto flex min-h-screen max-w-screen-sm flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-sm text-black/70 dark:text-white/70">{error}</p>
-        <Link href="/" className="text-sm text-sky-500 hover:underline">
-          Открыть Vane
-        </Link>
+        <div className="flex flex-wrap items-center justify-center gap-3">
+          <Link href="/" className="text-sm text-sky-500 hover:underline">
+            Открыть Vane
+          </Link>
+          <Link
+            href="/iphone/help"
+            className="text-sm text-black/50 hover:underline dark:text-white/50"
+          >
+            Что проверить
+          </Link>
+        </div>
       </div>
     );
   }
@@ -329,7 +337,11 @@ const DraftPage = () => {
                   onClick={async () => {
                     const next = await removeDraftItem(token, preview.item.index);
                     if (!next) {
-                      router.push('/');
+                      // Не отправляем молча на главную: объясняем, почему
+                      // вложение убрать не удалось, и оставляем ссылку.
+                      setError(
+                        'Черновик истёк или уже открыт в другой вкладке. Поделитесь файлом из приложения ещё раз.',
+                      );
                       return;
                     }
                     setRecord(next);

@@ -3,10 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import TextareaAutosize from 'react-textarea-autosize';
 import Sources from './MessageInputActions/Sources';
 import Optimization from './MessageInputActions/Optimization';
-import Attach from './MessageInputActions/Attach';
-import ImageAttach, {
-  ImageAttachments,
-} from './MessageInputActions/ImageAttach';
+import AttachmentMenu from './MessageInputActions/AttachmentMenu';
+import { ImageAttachments } from './MessageInputActions/ImageAttach';
 import DictationButton, {
   DictationError,
 } from './MessageInputActions/DictationButton';
@@ -138,8 +136,7 @@ const EmptyChatMessageInput = () => {
             <div className="flex flex-row items-center space-x-1">
               <Sources />
               <ModelSelector />
-              <Attach />
-              <ImageAttach />
+              <AttachmentMenu />
               <DictationButton dictation={dictation} />
             </div>
             <button
