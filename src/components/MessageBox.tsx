@@ -73,8 +73,8 @@ const MessageBox = ({
   const hasContent = section.parsedTextBlocks.length > 0;
 
   // Локальная озвучка: один общий плеер, состояние по позиции ответа.
-  // Не по messageId: при сохранении нового чата сервер заменяет локальный id,
-  // и кнопка перестала бы узнавать уже играющий ответ.
+  // Позиция не меняется, пока ответ дописывается и сохраняется; id сообщения
+  // для этого менее устойчив.
   const speech = useLocalSpeech(`message-${sectionIndex}`, speechMessage);
   const speaking = speech.active && speech.phase !== 'idle';
 
